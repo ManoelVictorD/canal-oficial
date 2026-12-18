@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { criarServidor } from '../src/server.mjs';
+import { codigoRotativo } from '../src/lib/canal.js';
 
 // Integração HTTP real contra o servidor SaaS (porta efêmera em loopback):
 // isolamento multi-tenant adversarial e autorização no servidor.
@@ -119,5 +120,109 @@ describe('servidor SaaS — autenticação e isolamento adversarial', () => {
     });
     expect(invalido.status).toBe(400);
     expect((await chamar('GET', '/api/saude')).status).toBe(200);
+  });
+});
+
+describe('servidor SaaS — purga isolada e rate limit público (ESP-05)', () => {
+  // Instância própria com relógio controlável: os limites por IP+tenant
+  // não contaminam os demais testes e o bloqueio progressivo é provado
+  // avançando o relógio, sem espera real.
+  let relogio = Math.floor(Date.now() / 1_800_000) * 1_800_000 + 60_000;
+  let base2;
+  let servidor2;
+  let estado2;
+  beforeAll(async () => {
+    ({ servidor: servidor2, estado: estado2 } = criarServidor({
+      senhaAdmin: SENHA, segredoCodigo: 'segredo-rate-limit', agora: () => relogio,
+    }));
+    await new Promise((resolve) => servidor2.listen(0, '127.0.0.1', resolve));
+    base2 = `http://127.0.0.1:${servidor2.address().port}`;
+  });
+  afterAll(() => new Promise((resolve) => servidor2.close(resolve)));
+  async function chamar2(metodo, rota, { token, corpo } = {}) {
+    const resposta = await fetch(`${base2}${rota}`, {
+      method: metodo,
+      headers: {
+        'content-type': 'application/json',
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: corpo === undefined ? undefined : JSON.stringify(corpo),
+    });
+    return { status: resposta.status, dados: await resposta.json(), cabecalhos: resposta.headers };
+  }
+  async function login2(usuario) {
+    const r = await chamar2('POST', '/api/login', { corpo: { usuario, senha: SENHA } });
+    expect(r.status).toBe(200);
+    return r.dados.token;
+  }
+
+  it('admin purgando o próprio tenant NÃO apaga denúncia antiga do outro', async () => {
+    const antiga = relogio - 400 * 86_400_000;
+    for (const tenantId of ['defensoria-exemplo', 'advocacia-exemplo']) {
+      estado2.denuncias.push({
+        id: `den-antiga-${tenantId}`, tenantId, numero: '31922223333', relato: '',
+        ocorrencias: 1, criadaEm: antiga, ultimaEm: antiga,
+      });
+    }
+    const token = await login2('admin-defensoria');
+    const purga = await chamar2('POST', '/api/tenant/defensoria-exemplo/purgar', { token });
+    expect(purga.status).toBe(200);
+    expect(purga.dados.removidas).toBe(1);
+    const tokenAdvocacia = await login2('admin-advocacia');
+    const restantes = await chamar2('GET', '/api/tenant/advocacia-exemplo/denuncias',
+      { token: tokenAdvocacia });
+    expect(restantes.dados.denuncias.map((d) => d.id)).toContain('den-antiga-advocacia-exemplo');
+  });
+
+  it('denunciar tem teto por IP+tenant: excesso responde 429 com Retry-After', async () => {
+    let ultimo;
+    for (let i = 0; i < 21; i += 1) {
+      ultimo = await chamar2('POST', '/api/publico/denunciar', {
+        corpo: { tenantId: 'advocacia-exemplo', numero: `119${String(20000000 + i)}`, relato: 'Golpe.' },
+      });
+      if (i < 20) expect(ultimo.status).toBe(201);
+    }
+    expect(ultimo.status).toBe(429);
+    expect(ultimo.dados.erro).toBe('muitas-tentativas');
+    expect(Number(ultimo.cabecalhos.get('retry-after'))).toBeGreaterThan(0);
+    // Outro tenant, mesmo IP: limite é por IP+tenant, não global.
+    const outro = await chamar2('POST', '/api/publico/denunciar', {
+      corpo: { tenantId: 'defensoria-exemplo', numero: '31933334444', relato: 'Golpe.' },
+    });
+    expect(outro.status).toBe(201);
+  });
+
+  it('verificar tem teto por IP+tenant', async () => {
+    let ultimo;
+    for (let i = 0; i < 61; i += 1) {
+      ultimo = await chamar2('POST', '/api/publico/verificar', {
+        corpo: { tenantId: 'advocacia-exemplo', numero: '11988887777' },
+      });
+      if (i < 60) expect(ultimo.status).toBe(200);
+    }
+    expect(ultimo.status).toBe(429);
+    expect(Number(ultimo.cabecalhos.get('retry-after'))).toBeGreaterThan(0);
+  });
+
+  it('validar-codigo: 5 erros bloqueiam progressivamente, nem o código certo passa', async () => {
+    const certo = codigoRotativo('segredo-rate-limit', 'defensoria-exemplo', relogio).codigo;
+    const errado = certo === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i += 1) {
+      const r = await chamar2('POST', '/api/publico/validar-codigo', {
+        corpo: { tenantId: 'defensoria-exemplo', codigo: errado },
+      });
+      expect(r.status).toBe(422);
+    }
+    const bloqueado = await chamar2('POST', '/api/publico/validar-codigo', {
+      corpo: { tenantId: 'defensoria-exemplo', codigo: certo },
+    });
+    expect(bloqueado.status).toBe(429);
+    expect(Number(bloqueado.cabecalhos.get('retry-after'))).toBeGreaterThan(0);
+    // Passado o bloqueio, o uso legítimo volta (código da janela ainda vale).
+    relogio += 61_000;
+    const depois = await chamar2('POST', '/api/publico/validar-codigo', {
+      corpo: { tenantId: 'defensoria-exemplo', codigo: certo },
+    });
+    expect(depois.status).toBe(200);
   });
 });

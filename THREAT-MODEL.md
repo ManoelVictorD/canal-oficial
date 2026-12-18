@@ -23,6 +23,8 @@ superfície). N/A só por superfície inexistente, com motivo escrito.
 | Vazamento entre tenants (IDOR) | Usuário preso ao tenant da sessão; outro tenant responde 404 | teste adversarial HTTP |
 | Escalonamento de papel | Matriz única `pode()` imposta no servidor; operador não exporta/audita/exclui (403) | teste HTTP |
 | Força bruta de login | scrypt + `timingSafeEqual`, 5 tentativas → bloqueio de 60s por IP, auditoria da recusa | `src/server.mjs` |
+| Força bruta no código de 6 dígitos / escrita pública em massa | Rate limit por IP+tenant nas rotas públicas (verificar 60/min, denunciar 20/min, validar-código 30/min, 429 com `Retry-After`); 5 códigos errados → bloqueio progressivo 1→30 min; tetos por tenant (500 denúncias, 5000 alertas, 500 clientes) | teste HTTP adversarial (ESP-05) |
+| Purga de retenção cruzando tenants | `purgarDenunciasAntigas` com escopo obrigatório do tenant da sessão na rota; outro tenant intacto | teste unitário + HTTP adversarial (ESP-05) |
 | XSS por relato/apelido | UI sem `innerHTML` (lint reprova); `createElement` + `textContent`; CSP restritiva | `eslint.config.mjs`, guarda de elevação |
 | Dado pessoal indevido (LGPD) | Cliente só apelido; documento/e-mail/telefone recusados; senha/biometria/Pix descartados; exportação/exclusão/retenção | testes + fuzz 2000 |
 | Adulteração da trilha | Hash encadeado; importação com trilha quebrada recusada | testes |

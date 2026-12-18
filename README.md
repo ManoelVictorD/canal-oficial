@@ -59,7 +59,7 @@ Cobertura no nascimento: linhas 100%, funções 97,95%, branches 81,74%, stateme
 
 ## Segurança
 
-CSP restritiva, frame-buster, console silencioso, axe + visual em 3 viewports (1440×900, 768×1024, 390×844), SAST (Semgrep/CodeQL), Trivy, Gitleaks com `[extend]`, TruffleHog, SBOM, actions pinadas por SHA com `actions.lock`, Dependabot com cooldown, branch protection. No servidor: senha com scrypt + comparação em tempo constante, sessão com expiração, limite de tentativas de login, limite de corpo, headers de segurança e autorização por papel/tenant. Detalhes em [THREAT-MODEL.md](THREAT-MODEL.md), [docs/MATRIZ-TESTES.md](docs/MATRIZ-TESTES.md) e [SECURITY.md](SECURITY.md).
+CSP restritiva, frame-buster, console silencioso, axe + visual em 3 viewports (1440×900, 768×1024, 390×844), SAST (Semgrep/CodeQL), Trivy, Gitleaks com `[extend]`, TruffleHog, SBOM, actions pinadas por SHA com `actions.lock`, Dependabot com cooldown, branch protection. No servidor: senha com scrypt + comparação em tempo constante, sessão com expiração, limite de tentativas de login, rate limit por IP+tenant nas rotas públicas com bloqueio progressivo na validação do código, purga de retenção isolada por tenant, tetos de coleção por tenant, limite de corpo, headers de segurança e autorização por papel/tenant. Detalhes em [THREAT-MODEL.md](THREAT-MODEL.md), [docs/MATRIZ-TESTES.md](docs/MATRIZ-TESTES.md) e [SECURITY.md](SECURITY.md).
 
 - **Canary token (A49) plantado em 18/12/2026:** https://9e52ffl0e0sypwavwozbwnh54.canarytokens.com/ — tripwire de detecção (web bug, memo conforme o repositório); se alguém acessar, o alerta chega ao e-mail do mantenedor. Nunca acessada por nós; a trava `canary-trava` confere a presença aqui e no THREAT-MODEL sem acessar a URL.
 

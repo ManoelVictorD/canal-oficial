@@ -301,6 +301,12 @@ export function verificarNumero(tenant, numeroInformado, denuncias = []) {
 // --- Denúncia de impostor + alerta local aos clientes -------------------
 // O alerta é um mecanismo LOCAL e testável (fila de alertas por apelido);
 // nenhum envio real acontece sem credencial/configuração do escritório.
+// Tetos por tenant (mesma ordem de grandeza da importação): a rota pública
+// não pode encher a memória com denúncias/alertas sem limite (ESP-05).
+export const LIMITE_DENUNCIAS_POR_TENANT = 500;
+export const LIMITE_ALERTAS_POR_TENANT = 5000;
+export const LIMITE_CLIENTES_POR_TENANT = 500;
+
 export function registrarDenuncia(estado, tenantId, numeroInformado, relato, agoraMs) {
   const numero = normalizarTelefone(numeroInformado);
   if (!numero) return { ok: false, motivo: 'numero-invalido' };
@@ -314,13 +320,17 @@ export function registrarDenuncia(estado, tenantId, numeroInformado, relato, ago
     existente.ultimaEm = agoraMs;
     return { ok: true, denuncia: existente, duplicada: true, alertas: [] };
   }
+  const doTenant = estado.denuncias.filter((d) => d.tenantId === tenantId).length;
+  if (doTenant >= LIMITE_DENUNCIAS_POR_TENANT) return { ok: false, motivo: 'limite-denuncias' };
   const denuncia = {
     id: `den-${sha256Hex(`${tenantId}:${numero}`).slice(0, 10)}`,
     tenantId, numero, relato: relatoLimpo, ocorrencias: 1,
     criadaEm: agoraMs, ultimaEm: agoraMs,
   };
   estado.denuncias.push(denuncia);
-  const alertas = (estado.clientes[tenantId] ?? []).map((cliente) => ({
+  const vagasAlerta = Math.max(0, LIMITE_ALERTAS_POR_TENANT
+    - estado.alertas.filter((a) => a.tenantId === tenantId).length);
+  const alertas = (estado.clientes[tenantId] ?? []).slice(0, vagasAlerta).map((cliente) => ({
     id: `al-${sha256Hex(`${denuncia.id}:${cliente.apelido}`).slice(0, 10)}`,
     tenantId, denunciaId: denuncia.id, apelido: cliente.apelido,
     canalPreferido: cliente.canalPreferido, criadaEm: agoraMs, estado: 'pendente-local',
@@ -386,10 +396,17 @@ export function excluirTenant(estado, tenantId) {
 
 // Retenção: denúncia sem nova ocorrência há mais de N dias sai da base
 // ativa (minimização); o registro de auditoria da purga fica na trilha.
-export function purgarDenunciasAntigas(estado, agoraMs, retencaoDias = 365) {
+// Com tenantId, a purga é SÓ daquele tenant — admin de um escritório
+// nunca apaga denúncia de outro (isolamento multi-tenant, ESP-05).
+// Sem tenantId, é a varredura global de retenção (uso interno/teste).
+export function purgarDenunciasAntigas(estado, agoraMs, opcoes = {}) {
+  const { tenantId = null, retencaoDias = 365 } = typeof opcoes === 'number'
+    ? { retencaoDias: opcoes } : opcoes;
   const limite = agoraMs - retencaoDias * 86_400_000;
   const antes = estado.denuncias.length;
-  estado.denuncias = estado.denuncias.filter((d) => d.ultimaEm >= limite);
+  estado.denuncias = estado.denuncias.filter(
+    (d) => d.ultimaEm >= limite || (tenantId && d.tenantId !== tenantId),
+  );
   return antes - estado.denuncias.length;
 }
 

@@ -13,10 +13,27 @@
 import { createServer } from 'node:http';
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import {
-  codigoRotativo, estadoDemo, excluirTenant, exportarTenant, normalizarCliente,
-  normalizarTenant, pode, purgarDenunciasAntigas, registrarAuditoria,
-  registrarDenuncia, resumo, validarCodigo, verificarNumero, verificarTrilha,
+  LIMITE_CLIENTES_POR_TENANT, codigoRotativo, estadoDemo, excluirTenant,
+  exportarTenant, normalizarCliente, normalizarTenant, pode,
+  purgarDenunciasAntigas, registrarAuditoria, registrarDenuncia, resumo,
+  validarCodigo, verificarNumero, verificarTrilha,
 } from './lib/canal.js';
+
+// Rate limit das rotas públicas por IP+tenant (ESP-05): verificar é
+// leitura barata, denunciar é escrita, validar-código protege um código
+// de 6 dígitos — cada um com teto próprio por minuto, generoso para o
+// uso legítimo (pessoa conferindo/denunciando) e fatal para força bruta.
+const LIMITES_PUBLICOS = {
+  verificar: { max: 60, janelaMs: 60_000 },
+  denunciar: { max: 20, janelaMs: 60_000 },
+  'validar-codigo': { max: 30, janelaMs: 60_000 },
+};
+// Bloqueio progressivo do validar-codigo: a cada 5 códigos errados do
+// mesmo IP+tenant, bloqueia 1 min, depois 2, 4, ... até 30 min. Acerto
+// zera a contagem. Sem isso, 10^6 códigos caberiam na janela de 30 min.
+const FALHAS_PARA_BLOQUEIO = 5;
+const BLOQUEIO_BASE_MS = 60_000;
+const BLOQUEIO_MAX_MS = 30 * 60_000;
 
 const PORTA = Number(process.env.CANAL_PORTA ?? 4174);
 const SEGREDO_CODIGO = process.env.CANAL_SEGREDO_CODIGO ?? randomBytes(24).toString('hex');
@@ -48,11 +65,13 @@ export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agor
   const sessoes = new Map(); // token -> { usuario, papel, tenantId, expiraEm }
   const codigosUsados = new Set();
   const tentativasLogin = new Map(); // ip -> { n, ate }
+  const usoPublico = new Map(); // rota:ip:tenant -> { n, janelaInicio }
+  const falhasCodigo = new Map(); // ip:tenant -> { falhas, bloqueios, bloqueadoAte }
 
   const auditar = (ator, acao, tenantId, detalhe) =>
     registrarAuditoria(estado.auditoria, { ator, acao, tenantId, detalhe }, agora());
 
-  function responder(res, status, corpo) {
+  function responder(res, status, corpo, extras = {}) {
     const texto = JSON.stringify(corpo);
     res.writeHead(status, {
       'content-type': 'application/json; charset=utf-8',
@@ -61,8 +80,40 @@ export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agor
       'referrer-policy': 'no-referrer',
       'cache-control': 'no-store',
       'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+      ...extras,
     });
     res.end(texto);
+  }
+
+  function responder429(res, retryAfterMs) {
+    const segundos = Math.max(1, Math.ceil(retryAfterMs / 1000));
+    return responder(res, 429, { erro: 'muitas-tentativas', tenteEmSegundos: segundos },
+      { 'retry-after': String(segundos) });
+  }
+
+  // Janela fixa por rota+IP+tenant. Devolve ms até liberar, ou 0 se pode.
+  // Entradas vencidas são podadas para o mapa não crescer sem limite.
+  function limitarPublico(req, rotaPublica, tenantId) {
+    const { max, janelaMs } = LIMITES_PUBLICOS[rotaPublica];
+    const ip = req.socket.remoteAddress ?? 'local';
+    const chave = `${rotaPublica}:${ip}:${String(tenantId ?? '').slice(0, 64)}`;
+    const instante = agora();
+    if (usoPublico.size > 10_000) {
+      for (const [k, v] of usoPublico) {
+        if (instante - v.janelaInicio >= janelaMs) usoPublico.delete(k);
+      }
+    }
+    let uso = usoPublico.get(chave);
+    if (!uso || instante - uso.janelaInicio >= janelaMs) {
+      uso = { n: 0, janelaInicio: instante };
+      usoPublico.set(chave, uso);
+    }
+    uso.n += 1;
+    return uso.n > max ? uso.janelaInicio + janelaMs - instante : 0;
+  }
+
+  function chaveCodigo(req, tenantId) {
+    return `${req.socket.remoteAddress ?? 'local'}:${tenantId}`;
   }
 
   function lerCorpo(req) {
@@ -126,12 +177,16 @@ export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agor
       }
       if (metodo === 'POST' && rota === '/api/publico/verificar') {
         const corpo = await lerCorpo(req);
+        const espera = limitarPublico(req, 'verificar', corpo.tenantId);
+        if (espera) return responder429(res, espera);
         const tenant = estado.tenants.find((t) => t.id === corpo.tenantId);
         if (!tenant) return responder(res, 404, { erro: 'nao-encontrado' });
         return responder(res, 200, verificarNumero(tenant, corpo.numero, estado.denuncias));
       }
       if (metodo === 'POST' && rota === '/api/publico/denunciar') {
         const corpo = await lerCorpo(req);
+        const espera = limitarPublico(req, 'denunciar', corpo.tenantId);
+        if (espera) return responder429(res, espera);
         const resultado = registrarDenuncia(estado, corpo.tenantId, corpo.numero, corpo.relato, agora());
         if (!resultado.ok) return responder(res, 422, { erro: resultado.motivo });
         auditar('publico', 'denuncia:criar', corpo.tenantId, `Denúncia ${resultado.denuncia.id} (${resultado.alertas.length} alertas locais).`);
@@ -139,15 +194,41 @@ export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agor
       }
       if (metodo === 'POST' && rota === '/api/publico/validar-codigo') {
         const corpo = await lerCorpo(req);
+        const espera = limitarPublico(req, 'validar-codigo', corpo.tenantId);
+        if (espera) return responder429(res, espera);
         const tenant = estado.tenants.find((t) => t.id === corpo.tenantId);
         if (!tenant) return responder(res, 404, { erro: 'nao-encontrado' });
+        const chave = chaveCodigo(req, tenant.id);
+        const registro = falhasCodigo.get(chave) ?? { falhas: 0, bloqueios: 0, bloqueadoAte: 0 };
+        if (registro.bloqueadoAte > agora()) {
+          return responder429(res, registro.bloqueadoAte - agora());
+        }
+        // Poda anti-replay: código de janela antiga nunca volta a valer.
+        const janelaAtual = Math.floor(agora() / (30 * 60_000));
+        for (const usado of codigosUsados) {
+          if (Number(usado.split(':')[1]) < janelaAtual - 1) codigosUsados.delete(usado);
+        }
         const resultado = validarCodigo(segredoCodigo, tenant.id, corpo.codigo, agora(), codigosUsados);
+        if (resultado.ok) {
+          falhasCodigo.delete(chave);
+        } else {
+          registro.falhas += 1;
+          if (registro.falhas >= FALHAS_PARA_BLOQUEIO) {
+            registro.bloqueadoAte = agora()
+              + Math.min(BLOQUEIO_MAX_MS, BLOQUEIO_BASE_MS * 2 ** registro.bloqueios);
+            registro.bloqueios += 1;
+            registro.falhas = 0;
+            auditar('publico', 'codigo:bloqueado', tenant.id,
+              'Validação de código bloqueada temporariamente por excesso de erros.');
+          }
+          falhasCodigo.set(chave, registro);
+        }
         return responder(res, resultado.ok ? 200 : 422, resultado);
       }
       if (metodo === 'POST' && rota === '/api/login') {
         const ip = req.socket.remoteAddress ?? 'local';
         const registro = tentativasLogin.get(ip) ?? { n: 0, ate: 0 };
-        if (registro.ate > agora()) return responder(res, 429, { erro: 'muitas-tentativas' });
+        if (registro.ate > agora()) return responder429(res, registro.ate - agora());
         const corpo = await lerCorpo(req);
         const usuario = usuarios.get(String(corpo.usuario ?? ''));
         const confere = usuario
@@ -160,6 +241,7 @@ export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agor
           return responder(res, 401, { erro: 'credencial-invalida' });
         }
         tentativasLogin.delete(ip);
+        for (const [t, s] of sessoes) if (s.expiraEm < agora()) sessoes.delete(t);
         const token = randomBytes(24).toString('base64url');
         sessoes.set(token, {
           usuario: usuario.usuario, papel: usuario.papel, tenantId: usuario.tenantId,
@@ -194,7 +276,11 @@ export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agor
           if (!sessao) return;
           const cliente = normalizarCliente(await lerCorpo(req));
           if (!cliente) return responder(res, 422, { erro: 'cliente-recusado' });
-          (estado.clientes[tenantId] ??= []).push(cliente);
+          const lista = (estado.clientes[tenantId] ??= []);
+          if (lista.length >= LIMITE_CLIENTES_POR_TENANT) {
+            return responder(res, 422, { erro: 'limite-clientes' });
+          }
+          lista.push(cliente);
           auditar(sessao.usuario, 'cliente:cadastrar', tenantId, `Cliente ${cliente.apelido} cadastrado (só apelido).`);
           return responder(res, 201, { cliente });
         }
@@ -214,7 +300,7 @@ export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agor
         if (metodo === 'POST' && recurso === 'purgar') {
           const sessao = autorizar(req, res, 'lgpd:excluir', tenantId);
           if (!sessao) return;
-          const removidas = purgarDenunciasAntigas(estado, agora());
+          const removidas = purgarDenunciasAntigas(estado, agora(), { tenantId });
           auditar(sessao.usuario, 'lgpd:purgar', tenantId, `${removidas} denúncia(s) fora da retenção removidas.`);
           return responder(res, 200, { removidas });
         }

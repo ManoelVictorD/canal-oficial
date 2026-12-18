@@ -190,6 +190,32 @@ describe('papéis, auditoria, LGPD e importação', () => {
     expect(excluirTenant(estado, 'defensoria-exemplo')).toBe(false);
     expect(estado.tenants).toHaveLength(1);
   });
+  it('purga com escopo de tenant NÃO apaga denúncia antiga de outro tenant', () => {
+    const estado = estadoDemo(AGORA);
+    registrarDenuncia(estado, 'advocacia-exemplo', '11977776666', 'Falso advogado.', AGORA);
+    const removidas = purgarDenunciasAntigas(estado, AGORA + 400 * 86_400_000,
+      { tenantId: 'defensoria-exemplo' });
+    expect(removidas).toBe(1);
+    expect(estado.denuncias).toHaveLength(1);
+    expect(estado.denuncias[0].tenantId).toBe('advocacia-exemplo');
+  });
+  it('teto de denúncias por tenant recusa nova, mas duplicada continua contando', () => {
+    const estado = estadoDemo(AGORA);
+    for (let i = estado.denuncias.length; i < 500; i += 1) {
+      estado.denuncias.push({
+        id: `den-x${i}`, tenantId: 'defensoria-exemplo', numero: `319${String(10000000 + i)}`,
+        relato: '', ocorrencias: 1, criadaEm: AGORA, ultimaEm: AGORA,
+      });
+    }
+    const nova = registrarDenuncia(estado, 'defensoria-exemplo', '31911112222', 'Novo impostor.', AGORA);
+    expect(nova.ok).toBe(false);
+    expect(nova.motivo).toBe('limite-denuncias');
+    const dup = registrarDenuncia(estado, 'defensoria-exemplo', '31988887777', 'De novo.', AGORA + 1);
+    expect(dup.ok).toBe(true);
+    expect(dup.duplicada).toBe(true);
+    // Outro tenant não é afetado pelo teto do primeiro.
+    expect(registrarDenuncia(estado, 'advocacia-exemplo', '11911112222', 'Falso.', AGORA).ok).toBe(true);
+  });
   it('importação válida entra; trilha adulterada e id duplicado recusados', () => {
     const estado = estadoDemo(AGORA);
     const ok = validarImportacao(JSON.stringify(estado));

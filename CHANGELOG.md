@@ -1,5 +1,17 @@
 # Changelog — Canal Oficial
 
+## 1.0.2 — 18/12/2026 (especialista back-end/API, ESP-05)
+
+- Correção de isolamento: a purga de retenção (`POST /api/tenant/:id/purgar`)
+  apagava denúncia antiga de TODOS os tenants; agora tem escopo do tenant
+  da sessão, provado por teste adversarial cruzado (unitário + HTTP).
+- Rotas públicas com rate limit por IP+tenant (verificar 60/min, denunciar
+  20/min, validar-código 30/min; excesso responde 429 com `Retry-After`) e
+  bloqueio progressivo no validar-código (5 erros → 1 min, dobrando até
+  30 min; acerto zera), fechando a força bruta no código de 6 dígitos.
+- Tetos de coleção por tenant (500 denúncias, 5000 alertas, 500 clientes) e
+  poda de sessões expiradas/códigos anti-replay de janela antiga.
+
 ## 1.0.1 — 18/12/2026 (auditoria cética especializada)
 
 - Correção AUD-06/AUD-09: o código de confirmação vigente era exibido na
