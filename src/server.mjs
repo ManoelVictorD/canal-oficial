@@ -118,10 +118,11 @@ export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agor
       if (metodo === 'GET' && publico) {
         const tenant = estado.tenants.find((t) => t.id === publico[1]);
         if (!tenant) return responder(res, 404, { erro: 'nao-encontrado' });
-        const codigo = codigoRotativo(segredoCodigo, tenant.id, agora());
-        return responder(res, 200, {
-          tenant, codigoConfirmacao: codigo.codigoFormatado, codigoValidoAte: codigo.validoAte,
-        });
+        // O código vigente NÃO vai na resposta pública: publicado, o
+        // impostor leria o mesmo código e a prova se anularia. O público
+        // só confere (POST /api/publico/validar-codigo); quem lê é quem
+        // atende, autenticado (GET /api/tenant/:id/codigo).
+        return responder(res, 200, { tenant });
       }
       if (metodo === 'POST' && rota === '/api/publico/verificar') {
         const corpo = await lerCorpo(req);
@@ -168,9 +169,18 @@ export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agor
         return responder(res, 200, { token, papel: usuario.papel, tenantId: usuario.tenantId });
       }
       // Rotas autenticadas do tenant da sessão.
-      const doTenant = rota.match(/^\/api\/tenant\/([a-z0-9-]+)\/(denuncias|alertas|clientes|auditoria|exportar|excluir|purgar)$/);
+      const doTenant = rota.match(/^\/api\/tenant\/([a-z0-9-]+)\/(denuncias|alertas|clientes|auditoria|exportar|excluir|purgar|codigo)$/);
       if (doTenant) {
         const [, tenantId, recurso] = doTenant;
+        if (metodo === 'GET' && recurso === 'codigo') {
+          const sessao = autorizar(req, res, 'codigo:ler', tenantId);
+          if (!sessao) return;
+          const codigo = codigoRotativo(segredoCodigo, tenantId, agora());
+          auditar(sessao.usuario, 'codigo:ler', tenantId, 'Código vigente lido por quem atende.');
+          return responder(res, 200, {
+            codigoConfirmacao: codigo.codigoFormatado, codigoValidoAte: codigo.validoAte,
+          });
+        }
         if (metodo === 'GET' && recurso === 'denuncias') {
           if (!autorizar(req, res, 'denuncia:listar', tenantId)) return;
           return responder(res, 200, { denuncias: estado.denuncias.filter((d) => d.tenantId === tenantId) });

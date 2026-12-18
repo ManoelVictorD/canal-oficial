@@ -15,3 +15,41 @@ pequeno e o token `--dourado-texto` corrigiu antes do fechamento).
 | AUD-07 Full-stack | PASSA | Mesmo núcleo puro na UI e no servidor; contrato HTTP testado de ponta a ponta (público, login, tenant, LGPD) |
 | AUD-08 Arsenal/referências | PASSA | docs/DESIGN.md referência→decisão→evidência (selo cartorial, TOTP, OWASP ASVS, LGPD) |
 | AUD-09 Cético | PASSA | Mutantes dirigidos 4/4; fuzz 2000; limites honestos no README/THREAT-MODEL; canário plantado sem acessar a URL |
+
+## Passada cética independente — 18/12/2026 05:30 (frente C, auditor ≠ construtor)
+
+Método: HEAD remoto relido via API e conferido com o clone (limpo);
+demo ao vivo baixada byte a byte e servida localmente (hashes dos assets
+iguais aos do build do HEAD), screenshots frescos 1440/768/390 + página
+inteira olhados com rubrica (sobreposição, fora de card, corte, overflow,
+colisão, contraste, identidade); console e axe medidos na captura;
+fluxos exercitados (código certo/errado, número oficial/suspeito/
+impostor conhecido/inválido, denúncia com payload XSS, rotas painel e
+método); suíte completa local (40/40), lint, typecheck, build,
+qa-visual (axe/console/overflow/estados) e perf-budget.
+
+**Refutação que prosperou (AUD-06/AUD-09, bloqueante, corrigida na
+mesma passada):** o código de confirmação vigente era exibido na página
+pública e devolvido por `GET /api/publico/:tenant` — o impostor leria o
+mesmo código e a prova se anularia; a afirmação "o impostor não consegue
+gerá-lo" não se sustentava como publicado. Correção 1.0.1: código só é
+lido por quem atende, autenticado (`GET /api/tenant/:id/codigo`, papel
+`codigo:ler` admin/operador, leitura na trilha de auditoria; sem token
+401, outro tenant 404); página pública apenas confere o código
+informado; painel mostra o código a quem atende com aviso de nunca
+publicar. Testes adversários novos: resposta pública sem nenhum campo
+de código, 401 sem token, 404 cross-tenant, operador lê e valida uma
+única vez (replay 422). Baseline visual desktop atualizada após olhar
+os screenshots novos; qa-visual verde de novo.
+
+| Auditor | Veredito | Evidência da passada cética |
+|---|---|---|
+| AUD-01 | PASSA | Selo cartorial bordô/dourado/marfim com serifada; sem gêmeo com caixa-que-avisa (litoral/boia, corte físico) nem padrão genérico nos screenshots olhados |
+| AUD-02 | PASSA | 3 viewports + página inteira olhados: zero sobreposição/corte/fora de card; overflow horizontal 0 medido |
+| AUD-03 | PASSA | Fluxos exercitados de verdade com vereditos corretos (oficial/não oficial/impostor conhecido/inválido); painel e método navegáveis |
+| AUD-04 | PASSA | Axe 0 violações nos 3 viewports na captura fresca; perf-budget dentro do teto |
+| AUD-05 | PASSA | Console 0 mensagens na captura e na interação; XSS na denúncia não executou nem injetou nó; zero innerHTML com dado |
+| AUD-06 | PASSA após correção | Refutação do código público prosperou e foi corrigida (acima); scrypt, sessão com expiração, 404 cross-tenant, 403 papel, limite de corpo relidos no código |
+| AUD-07 | PASSA | Contrato HTTP testado de ponta a ponta incluindo o novo endpoint autenticado do código e anti-replay |
+| AUD-08 | PASSA | docs/ARSENAL-2026-12-18.md e DESIGN.md: referência→decisão→evidência conferidos (DPU, TOTP/RFC 6238, OWASP ASVS, LGPD) |
+| AUD-09 | PASSA após correção | Tentativas de refutação registradas acima; a que prosperou virou correção + teste adversarial permanente nesta passada |

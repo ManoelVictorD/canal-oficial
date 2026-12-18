@@ -163,6 +163,8 @@ describe('papéis, auditoria, LGPD e importação', () => {
   it('matriz de autorização', () => {
     expect(pode('publico', 'numero:verificar')).toBe(true);
     expect(pode('publico', 'denuncia:listar')).toBe(false);
+    expect(pode('publico', 'codigo:ler')).toBe(false);
+    expect(pode('operador', 'codigo:ler')).toBe(true);
     expect(pode('operador', 'denuncia:listar')).toBe(true);
     expect(pode('operador', 'lgpd:excluir')).toBe(false);
     expect(pode('admin', 'lgpd:excluir')).toBe(true);

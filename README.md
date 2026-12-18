@@ -11,7 +11,7 @@ A Defensoria Pública da União (DPU) alertou em dezembro de 2026: pelo menos **
 ## O que o produto faz
 
 - **Página pública de verificação do tenant** — números e canais oficiais (WhatsApp, telefone, e-mail, site), aviso do escritório e selo de veredito.
-- **Código de confirmação rotativo** — janela de 30 minutos derivada de segredo do tenant; quem atende pelo canal oficial lê o código vigente. Validação aceita a janela atual e a anterior, recusa expirado com motivo nomeado e **nunca aceita o mesmo código duas vezes** (anti-replay).
+- **Código de confirmação rotativo** — janela de 30 minutos derivada de segredo do tenant; quem atende pelo canal oficial lê o código vigente no painel autenticado (`codigo:ler`, admin/operador) e o cliente só confere na página pública — o código nunca é publicado, porque publicado o impostor leria o mesmo código (correção da auditoria cética de 18/12/2026). Validação aceita a janela atual e a anterior, recusa expirado com motivo nomeado e **nunca aceita o mesmo código duas vezes** (anti-replay).
 - **"Este número é oficial?"** — veredito `oficial`, `impostor-conhecido`, `desconhecido` ou `inválido`, sempre com roteiro de resposta passo a passo.
 - **Denúncia de impostor** — entra na lista de conhecidos, deduplica ocorrência e gera **alerta local testável** para cada cliente cadastrado (sem envio real sem credencial/configuração do escritório).
 - **SaaS multi-tenant executável localmente** — servidor Node puro (`src/server.mjs`), cada usuário pertence a um tenant e a um papel (`admin`/`operador`; `público` só lê, verifica e denuncia). **Autorização e isolamento são impostos no servidor**, nunca só no cliente: acesso a outro tenant responde 404, papel sem permissão responde 403 — provado por teste adversarial HTTP.

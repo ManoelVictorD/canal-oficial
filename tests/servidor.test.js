@@ -32,13 +32,14 @@ async function login(usuario) {
 }
 
 describe('servidor SaaS — público', () => {
-  it('saúde e página pública com código vigente', async () => {
+  it('saúde e página pública SEM o código vigente (publicado, o impostor leria)', async () => {
     const saude = await chamar('GET', '/api/saude');
     expect(saude.status).toBe(200);
     expect(saude.dados.resumo.tenants).toBe(2);
     const pub = await chamar('GET', '/api/publico/defensoria-exemplo');
     expect(pub.status).toBe(200);
-    expect(pub.dados.codigoConfirmacao).toMatch(/^\d{3} \d{3}$/);
+    expect(pub.dados.codigoConfirmacao).toBeUndefined();
+    expect(JSON.stringify(pub.dados)).not.toMatch(/codigo/i);
     expect(pub.cabecalhos.get('x-frame-options')).toBe('DENY');
     expect((await chamar('GET', '/api/publico/nao-existe')).status).toBe(404);
   });
@@ -50,8 +51,17 @@ describe('servidor SaaS — público', () => {
       { corpo: { tenantId: 'defensoria-exemplo', numero: '31955554444', relato: 'Pediu biometria.' } });
     expect(d.status).toBe(201);
     expect(d.dados.alertasGerados).toBe(2);
-    const pub = await chamar('GET', '/api/publico/defensoria-exemplo');
-    const codigo = pub.dados.codigoConfirmacao.replace(' ', '');
+    // Quem lê o código é quem atende, autenticado; sem token, 401;
+    // admin de outro tenant, 404 (não confirma existência).
+    expect((await chamar('GET', '/api/tenant/defensoria-exemplo/codigo')).status).toBe(401);
+    const tokenAdvocacia = await login('admin-advocacia');
+    expect((await chamar('GET', '/api/tenant/defensoria-exemplo/codigo',
+      { token: tokenAdvocacia })).status).toBe(404);
+    const token = await login('operador-defensoria');
+    const lido = await chamar('GET', '/api/tenant/defensoria-exemplo/codigo', { token });
+    expect(lido.status).toBe(200);
+    expect(lido.dados.codigoConfirmacao).toMatch(/^\d{3} \d{3}$/);
+    const codigo = lido.dados.codigoConfirmacao.replace(' ', '');
     const ok = await chamar('POST', '/api/publico/validar-codigo',
       { corpo: { tenantId: 'defensoria-exemplo', codigo } });
     expect(ok.status).toBe(200);

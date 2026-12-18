@@ -27,7 +27,8 @@ consumidos por todos os componentes; espaçamento `--esp-1..4`, raio
 
 ## Componentes e estados (A93–A95)
 
-- Cartões de canal oficial, código vigente, verificação e denúncia em
+- Cartões de canal oficial, conferência de código (o código vigente só
+  aparece no painel de quem atende, nunca na página pública), verificação e denúncia em
   grade responsiva (`auto-fit minmax(min(320px,100%),1fr)` — sem
   overflow em 390px).
 - Estados: carregando (skeleton + `aria-busy`), vazio (mensagem +

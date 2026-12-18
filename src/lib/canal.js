@@ -30,6 +30,10 @@ const PERMISSOES = {
   'numero:verificar': ['admin', 'operador', 'publico'],
   'denuncia:criar': ['admin', 'operador', 'publico'],
   'denuncia:listar': ['admin', 'operador'],
+  // O código vigente NUNCA é público: se a página pública o exibisse,
+  // o impostor leria o mesmo código e a prova se anularia (auditoria
+  // cética 18/12). Só quem atende (admin/operador) lê; o público confere.
+  'codigo:ler': ['admin', 'operador'],
   'alerta:listar': ['admin', 'operador'],
   'cliente:cadastrar': ['admin', 'operador'],
   'canal:editar': ['admin'],
@@ -264,7 +268,7 @@ export function verificarNumero(tenant, numeroInformado, denuncias = []) {
       veredito: 'oficial', numero,
       roteiro: [
         `Este número é um canal oficial de ${tenant.nome}.`,
-        'Mesmo assim, confirme o código de confirmação vigente nesta página: quem atende pelo canal oficial sabe lê-lo.',
+        'Mesmo assim, peça o código de confirmação a quem atende e confira aqui: o código vigente não é publicado nesta página, só quem atende pelo canal oficial sabe lê-lo.',
         tenant.gratuito
           ? 'O atendimento é gratuito: se pedirem Pix, senha ou biometria, desligue — não é o canal oficial falando.'
           : 'Se pedirem senha, biometria ou pagamento fora do contrato, desligue e ligue de volta para o número oficial.',

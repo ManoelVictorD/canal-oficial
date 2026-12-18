@@ -92,16 +92,18 @@ function cartaoCanais(tenant) {
 }
 
 function cartaoCodigo(tenant) {
-  const agora = Date.now();
-  const codigo = codigoRotativo(SEGREDO_DEMO, tenant.id, agora);
+  // O código vigente NÃO é exibido aqui: publicado na página pública, o
+  // impostor leria o mesmo código e a prova se anularia (auditoria cética
+  // 18/12/2026). Quem lê é quem atende, no painel autenticado; nesta
+  // página o código informado é apenas conferido.
   const cartao = el('section', 'cartao');
-  cartao.append(el('p', 'rotulo', 'Código de confirmação vigente'));
-  const caixa = el('div', 'codigo', codigo.codigoFormatado);
-  caixa.setAttribute('aria-label', `Código de confirmação ${codigo.codigo.split('').join(' ')}`);
-  cartao.append(caixa);
+  cartao.append(el('p', 'rotulo', 'Código de confirmação'));
+  cartao.append(el('h2', null, 'Peça o código a quem atende'));
   cartao.append(el('p', null,
-    `Válido até às ${hora(codigo.validoAte)} (janela de ${codigo.janelaMinutos} minutos). `
-    + 'Quem atende pelo canal oficial sabe ler este código. Se quem ligou não souber, desligue.'));
+    'O código gira a cada 30 minutos e não é publicado nesta página — '
+    + 'se fosse, o impostor leria o mesmo código. Quem atende pelo canal '
+    + 'oficial lê o código vigente no painel do escritório. Peça o código '
+    + 'a quem ligou e confira aqui: se não souber ou não conferir, desligue.'));
   const rotulo = el('label', null, 'Conferir um código informado');
   rotulo.htmlFor = 'codigo-informado';
   const entrada = el('input');
@@ -116,7 +118,7 @@ function cartaoCodigo(tenant) {
     resultado.replaceChildren(el('p', r.ok ? 'sucesso' : 'erro',
       r.ok ? 'Código válido e ainda não usado. Boa confirmação.'
         : r.motivo === 'replay' ? 'Este código já foi usado uma vez — código repetido não confirma nada. Peça o código vigente.'
-          : r.motivo === 'expirado' ? 'Código expirado: ele já foi válido em janela anterior. Peça o código vigente nesta página.'
+          : r.motivo === 'expirado' ? 'Código expirado: ele já foi válido em janela anterior. Peça o código vigente a quem atende.'
             : 'Código não confere. Não continue a conversa por esse canal.'));
   });
   cartao.append(rotulo, entrada, botao, resultado);
@@ -266,6 +268,20 @@ function paginaPainel() {
   }
   frag.append(metricas);
 
+  if (pode(papelAtual, 'codigo:ler')) {
+    const codigo = codigoRotativo(SEGREDO_DEMO, tenant.id, Date.now());
+    frag.append(el('h2', null, 'Código vigente (só quem atende lê)'));
+    const caixa = el('div', 'codigo', codigo.codigoFormatado);
+    caixa.setAttribute('aria-label', `Código de confirmação ${codigo.codigo.split('').join(' ')}`);
+    frag.append(caixa);
+    frag.append(el('p', null,
+      `Válido até às ${hora(codigo.validoAte)} (janela de ${codigo.janelaMinutos} minutos). `
+      + 'Leia este código para o cliente conferir na página pública. '
+      + 'Nunca publique o código: publicado, o impostor lê o mesmo código.'));
+  } else {
+    frag.append(el('p', 'aviso', 'O papel público não lê o código vigente — no servidor, esta rota responde 401/403.'));
+  }
+
   if (pode(papelAtual, 'denuncia:listar')) {
     frag.append(el('h2', null, 'Denúncias deste tenant'));
     frag.append(tabela(['Número impostor', 'Ocorrências', 'Última', 'Relato'],
@@ -344,7 +360,7 @@ function paginaMetodo() {
   const lista = el('ol', 'roteiro');
   for (const passo of [
     'O escritório publica a lista fechada de canais oficiais (números, e-mail e site). O que não está na lista não é oficial.',
-    'Um código de confirmação gira a cada 30 minutos a partir de um segredo do tenant. Quem atende pelo canal oficial lê o código vigente; o impostor não consegue gerá-lo.',
+    'Um código de confirmação gira a cada 30 minutos a partir de um segredo do tenant e nunca é publicado na página pública (publicado, o impostor leria o mesmo código). Quem atende pelo canal oficial lê o código vigente no painel autenticado; o cliente só confere o código informado.',
     'Código vale uma única vez: repetido (replay) ou de janela antiga (expirado) é recusado com motivo nomeado.',
     'Número denunciado entra na lista de impostores conhecidos e gera alerta local para cada cliente cadastrado por apelido.',
     'Toda ação relevante entra numa trilha de auditoria encadeada por hash — adulterar um registro quebra o elo seguinte.',
