@@ -32,6 +32,40 @@ superfície). N/A só por superfície inexistente, com motivo escrito.
 | Framing/clickjacking | Frame-buster (Pages sem header) + `X-Frame-Options: DENY` no servidor | `public/frame-buster.js` |
 | TOCTOU em servidor local de medição | `openSync`/`fstatSync`/`readFileSync(fd)` em `scripts/serve.mjs` e no QA visual | código + CodeQL |
 
+## Cobertura por catálogo (A57–A64)
+
+- **A57 catálogo de ameaças:** superfície = SaaS multi-tenant com
+  autenticação/sessão/papéis + demonstração estática no Pages com dados
+  fictícios. Linhas aplicáveis na tabela acima (impostor, replay, IDOR
+  entre tenants, escalonamento de papel, força bruta, XSS, LGPD,
+  adulteração da trilha, DoS, supply chain, framing, TOCTOU); pagamento,
+  mensageria real, banco persistente, upload e app nativo = N/A por
+  superfície inexistente (seção seguinte). Cobertura absoluta não é
+  declarada; gap nomeado vira correção na mesma passada.
+- **A58 ASVS:** L1 aplicável integralmente (autenticação, sessão com
+  expiração, autorização por papel no servidor, validação e CSP); itens
+  L2 de conta/sessão aplicáveis à superfície de login estão cobertos
+  (scrypt + `timingSafeEqual`, bloqueio por tentativas, token aleatório);
+  L3 = N/A sem dado financeiro nem operação crítica irreversível.
+- **A59 LLM/agente/MCP:** N/A — sem IA, agente ou MCP; o veredito sobre
+  canal suspeito é regra determinística sobre a lista fechada do tenant.
+- **A60 KEV ∩ inventário:** lockfile + Dependabot, Trivy, CodeQL, Semgrep
+  e dependency-review no CI cobrem o inventário; cruzamento diário com o
+  feed KEV é rotina da conta, e alerta aberto reprova a auditoria.
+- **A61 SLSA/proveniência:** sem release binária pública (servidor roda do
+  código-fonte; demo via Pages a partir do commit); SBOM gerado no CI.
+  Proveniência de release = N/A enquanto não houver release.
+- **A62 cloud/K8s/IoT/mobile/desktop:** N/A — só web (servidor Node +
+  página estática); sem orquestrador, dispositivo ou superfície nativa.
+- **A63 humano:** cliente sob pressão de golpe do falso advogado —
+  linguagem simples, código rotativo conferível sem senha/documento,
+  denúncia sem dado pessoal; engenharia social contra o escritório e o
+  mantenedor entra no plano de incidentes.
+- **A64 detecção/resposta exercitada:** trilha de auditoria encadeada por
+  hash, canário A49 plantado com trava de leitura, uptime e correção de
+  veredito errado como cenário exercitado número 1 (testes de replay,
+  expiração e isolamento entre tenants).
+
 ## Superfícies inexistentes (N/A justificado)
 
 - Pagamento/Pix real: o produto nunca move dinheiro nem pede Pix — é
