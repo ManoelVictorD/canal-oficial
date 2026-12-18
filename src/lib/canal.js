@@ -159,8 +159,7 @@ const K256 = [
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
-export function sha256Hex(texto) {
-  const bytes = new TextEncoder().encode(String(texto));
+function sha256Bytes(bytes) {
   const bitLen = bytes.length * 8;
   const total = Math.ceil((bytes.length + 9) / 64) * 64;
   const msg = new Uint8Array(total);
@@ -191,7 +190,35 @@ export function sha256Hex(texto) {
     }
     h = h.map((v, i) => (v + [a, b, c, d, e, f, g, hh][i]) >>> 0);
   }
-  return h.map((v) => v.toString(16).padStart(8, '0')).join('');
+  const saida = new Uint8Array(32);
+  const vistaSaida = new DataView(saida.buffer);
+  h.forEach((v, i) => vistaSaida.setUint32(i * 4, v));
+  return saida;
+}
+
+const paraHex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+export function sha256Hex(texto) {
+  return paraHex(sha256Bytes(new TextEncoder().encode(String(texto))));
+}
+
+// HMAC-SHA256 (RFC 2104) sobre o SHA-256 puro acima: o código rotativo é
+// derivado com chave própria, não com hash de segredo concatenado —
+// concatenação expõe o desenho a extensão de comprimento e mistura
+// domínio; HMAC separa chave e mensagem por construção.
+export function hmacSha256Hex(chave, mensagem) {
+  const codificador = new TextEncoder();
+  let chaveBytes = codificador.encode(String(chave));
+  if (chaveBytes.length > 64) chaveBytes = sha256Bytes(chaveBytes);
+  const bloco = new Uint8Array(64);
+  bloco.set(chaveBytes);
+  const interno = new Uint8Array(64 + codificador.encode(String(mensagem)).length);
+  interno.set(bloco.map((b) => b ^ 0x36));
+  interno.set(codificador.encode(String(mensagem)), 64);
+  const externo = new Uint8Array(64 + 32);
+  externo.set(bloco.map((b) => b ^ 0x5c));
+  externo.set(sha256Bytes(interno), 64);
+  return paraHex(sha256Bytes(externo));
 }
 
 // Comparação em tempo constante para códigos (não vaza prefixo por timing).
@@ -213,7 +240,7 @@ export function iguaisSeguro(a, b) {
 export const JANELA_MINUTOS = 30;
 
 function codigoDaJanela(segredo, tenantId, janela) {
-  const hex = sha256Hex(`canal-oficial:v1:${segredo}:${tenantId}:${janela}`);
+  const hex = hmacSha256Hex(segredo, `canal-oficial:v2:${tenantId}:${janela}`);
   const numero = parseInt(hex.slice(0, 8), 16) % 1_000_000;
   return String(numero).padStart(6, '0');
 }

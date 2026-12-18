@@ -5,17 +5,22 @@
 // número e denuncia. Autorização é decidida AQUI, nunca só no cliente.
 //
 // Uso: npm run server   (http://127.0.0.1:4174)
-// Credencial de demonstração: se CANAL_ADMIN_SENHA não estiver definida,
-// uma senha efêmera é GERADA na subida e impressa uma única vez no
-// terminal local — nenhum valor real é versionado. Em produção, defina
-// CANAL_ADMIN_SENHA e CANAL_SEGREDO_CODIGO por variável de ambiente e
-// sirva atrás de HTTPS (ver docs/architecture.md).
+// Credencial POR USUÁRIO (papel + tenant): admin-defensoria,
+// operador-defensoria e admin-advocacia têm senhas DISTINTAS — a senha
+// do operador nunca abre o admin nem o outro tenant (ESP-11). Na demo
+// local (CANAL_AMBIENTE ausente/desenvolvimento) três senhas efêmeras
+// distintas são geradas na subida e impressas uma única vez no terminal
+// local. Em produção/homologação a subida é fail-closed: exige
+// CANAL_SENHA_ADMIN_DEFENSORIA, CANAL_SENHA_OPERADOR_DEFENSORIA,
+// CANAL_SENHA_ADMIN_ADVOCACIA (distintas, ≥12) e CANAL_SEGREDO_CODIGO
+// (≥32) por variável de ambiente, atrás de HTTPS (docs/architecture.md).
+// A antiga CANAL_ADMIN_SENHA compartilhada é recusada de propósito.
 import { createServer } from 'node:http';
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import {
   LIMITE_CLIENTES_POR_TENANT, codigoRotativo, estadoDemo, excluirTenant,
   exportarTenant, normalizarCliente, normalizarTenant, pode,
-  purgarDenunciasAntigas, registrarAuditoria, registrarDenuncia, resumo,
+  purgarDenunciasAntigas, registrarAuditoria, registrarDenuncia,
   validarCodigo, verificarNumero, verificarTrilha,
 } from './lib/canal.js';
 
@@ -36,32 +41,124 @@ const BLOQUEIO_BASE_MS = 60_000;
 const BLOQUEIO_MAX_MS = 30 * 60_000;
 
 const PORTA = Number(process.env.CANAL_PORTA ?? 4174);
-const SEGREDO_CODIGO = process.env.CANAL_SEGREDO_CODIGO ?? randomBytes(24).toString('hex');
 const SESSAO_MS = 8 * 60 * 60 * 1000;
 const LIMITE_CORPO = 64 * 1024;
+const SENHA_MINIMA = 12;
+const SEGREDO_MINIMO = 32;
+
+// Um usuário por papel/tenant, cada um com a SUA variável de ambiente.
+// Compartilhar senha entre papéis anula o isolamento por sessão: quem
+// recebe a senha menor (operador) escalaria para admin e cruzaria o
+// tenant. Por isso duplicidade é erro de configuração, não opção.
+export const USUARIOS = [
+  { usuario: 'admin-defensoria', papel: 'admin', tenantId: 'defensoria-exemplo', variavel: 'CANAL_SENHA_ADMIN_DEFENSORIA' },
+  { usuario: 'operador-defensoria', papel: 'operador', tenantId: 'defensoria-exemplo', variavel: 'CANAL_SENHA_OPERADOR_DEFENSORIA' },
+  { usuario: 'admin-advocacia', papel: 'admin', tenantId: 'advocacia-exemplo', variavel: 'CANAL_SENHA_ADMIN_ADVOCACIA' },
+];
+
+// Allowlist de ambientes com apelidos mapeados: grafia de produção
+// nunca cai no caminho de demo (fail-open por apelido), e ambiente
+// desconhecido recusa a subida em vez de adivinhar.
+/** @type {Map<string, string>} */
+const AMBIENTES = new Map();
+for (const apelido of ['producao', 'produção', 'production', 'prod', 'prd']) AMBIENTES.set(apelido, 'producao');
+for (const apelido of ['homologacao', 'homologação', 'staging', 'qa', 'hml']) AMBIENTES.set(apelido, 'homologacao');
+for (const apelido of ['desenvolvimento', 'development', 'dev', 'local', 'demo', 'teste', 'test']) AMBIENTES.set(apelido, 'desenvolvimento');
+
+function validarSenhas(senhas) {
+  for (const { usuario, variavel } of USUARIOS) {
+    const senha = senhas?.[usuario];
+    if (typeof senha !== 'string' || senha.length < SENHA_MINIMA) {
+      throw new Error(`Senha de ${usuario} ausente ou curta: defina ${variavel} com ao menos ${SENHA_MINIMA} caracteres.`);
+    }
+  }
+  if (new Set(USUARIOS.map(({ usuario }) => senhas[usuario])).size !== USUARIOS.length) {
+    throw new Error('As senhas dos usuários devem ser distintas entre papéis e tenants.');
+  }
+  return Object.fromEntries(USUARIOS.map(({ usuario }) => [usuario, senhas[usuario]]));
+}
+
+/**
+ * Resolve a configuração de credenciais do ambiente, fail-closed:
+ * produção/homologação exige as três senhas próprias e o segredo do
+ * código; demo local gera efêmeras distintas. Configuração parcial
+ * (algumas variáveis sim, outras não) é recusada em qualquer ambiente.
+ * @param {Record<string, string | undefined>} [env]
+ */
+export function resolverConfiguracao(env = process.env) {
+  if (env.CANAL_ADMIN_SENHA) {
+    throw new Error('CANAL_ADMIN_SENHA (senha compartilhada) não é mais aceita: '
+      + `defina ${USUARIOS.map((u) => u.variavel).join(', ')} com senhas distintas.`);
+  }
+  const bruto = String(env.CANAL_AMBIENTE ?? env.NODE_ENV ?? 'desenvolvimento').trim().toLowerCase();
+  const ambiente = AMBIENTES.get(bruto);
+  if (!ambiente) {
+    throw new Error(`CANAL_AMBIENTE desconhecido ("${bruto}"): use desenvolvimento, homologacao ou producao.`);
+  }
+  const doAmbiente = Object.fromEntries(
+    USUARIOS.map(({ usuario, variavel }) => [usuario, env[variavel]]),
+  );
+  const definidas = USUARIOS.filter(({ usuario }) => doAmbiente[usuario]).length;
+  const exigeDoAmbiente = ambiente !== 'desenvolvimento';
+  let senhas;
+  let senhasGeradas = false;
+  if (definidas === USUARIOS.length) {
+    senhas = validarSenhas(doAmbiente);
+  } else if (definidas > 0 || exigeDoAmbiente) {
+    // Parcial ou produção sem tudo: validarSenhas nomeia a que falta.
+    senhas = validarSenhas(doAmbiente);
+  } else {
+    senhas = validarSenhas(Object.fromEntries(
+      USUARIOS.map(({ usuario }) => [usuario, randomBytes(18).toString('base64url')]),
+    ));
+    senhasGeradas = true;
+  }
+  let segredoCodigo = env.CANAL_SEGREDO_CODIGO;
+  let segredoGerado = false;
+  if (segredoCodigo) {
+    if (segredoCodigo.length < SEGREDO_MINIMO) {
+      throw new Error(`CANAL_SEGREDO_CODIGO curto: use ao menos ${SEGREDO_MINIMO} caracteres (ex.: openssl rand -hex 32).`);
+    }
+  } else if (exigeDoAmbiente) {
+    throw new Error(`CANAL_SEGREDO_CODIGO ausente: obrigatório em ${ambiente} (ex.: openssl rand -hex 32).`);
+  } else {
+    segredoCodigo = randomBytes(32).toString('hex');
+    segredoGerado = true;
+  }
+  return { ambiente, senhas, senhasGeradas, segredoCodigo, segredoGerado };
+}
 
 function hashSenha(senha, sal) {
   return scryptSync(String(senha), sal, 32).toString('hex');
 }
 
-// Usuários de demonstração (um admin e um operador por tenant demo).
-// A senha é efêmera/gerada ou vem do ambiente — nunca do repositório.
-export function criarUsuarios(senhaAdmin) {
+// Usuários de demonstração (um admin e um operador por tenant demo),
+// cada um com a própria senha — nunca do repositório, nunca repetida.
+export function criarUsuarios(senhas) {
+  const validadas = validarSenhas(senhas);
   const usuarios = new Map();
-  const registrar = (usuario, senha, papel, tenantId) => {
+  for (const { usuario, papel, tenantId } of USUARIOS) {
     const sal = randomBytes(12).toString('hex');
-    usuarios.set(usuario, { usuario, papel, tenantId, sal, hash: hashSenha(senha, sal) });
-  };
-  registrar('admin-defensoria', senhaAdmin, 'admin', 'defensoria-exemplo');
-  registrar('operador-defensoria', senhaAdmin, 'operador', 'defensoria-exemplo');
-  registrar('admin-advocacia', senhaAdmin, 'admin', 'advocacia-exemplo');
+    usuarios.set(usuario, {
+      usuario, papel, tenantId, sal, hash: hashSenha(validadas[usuario], sal),
+    });
+  }
   return usuarios;
 }
 
-/** @param {{ senhaAdmin?: string, segredoCodigo?: string, agora?: () => number }} [opcoes] */
-export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agora = () => Date.now() } = {}) {
+/** @param {{ senhas?: Record<string, string>, segredoCodigo?: string, agora?: () => number }} [opcoes] */
+export function criarServidor({ senhas, segredoCodigo, agora = () => Date.now() } = {}) {
   const estado = estadoDemo(agora());
-  const usuarios = criarUsuarios(senhaAdmin ?? randomBytes(9).toString('base64url'));
+  // Sem senhas explícitas (uso embutido/teste), gera três efêmeras
+  // distintas — o caminho de subida real passa por resolverConfiguracao.
+  const usuarios = criarUsuarios(senhas ?? Object.fromEntries(
+    USUARIOS.map(({ usuario }) => [usuario, randomBytes(18).toString('base64url')]),
+  ));
+  const segredo = segredoCodigo ?? randomBytes(32).toString('hex');
+  // Usuário fictício para o login pagar o mesmo scrypt quando o usuário
+  // não existe — sem isso, o tempo de resposta enumera contas válidas.
+  const salFicticio = randomBytes(12).toString('hex');
+  const hashFicticio = hashSenha(randomBytes(18).toString('base64url'), salFicticio);
   const sessoes = new Map(); // token -> { usuario, papel, tenantId, expiraEm }
   const codigosUsados = new Set();
   const tentativasLogin = new Map(); // ip -> { n, ate }
@@ -96,9 +193,13 @@ export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agor
   function limitarPublico(req, rotaPublica, tenantId) {
     const { max, janelaMs } = LIMITES_PUBLICOS[rotaPublica];
     const ip = req.socket.remoteAddress ?? 'local';
-    const chave = `${rotaPublica}:${ip}:${String(tenantId ?? '').slice(0, 64)}`;
+    // Tenant inexistente cai num balde único: texto arbitrário do
+    // cliente na chave faria o mapa crescer sem limite dentro da
+    // janela (DoS de memória lento). Tenant real mantém teto próprio.
+    const tenantChave = estado.tenants.some((t) => t.id === tenantId) ? tenantId : 'inexistente';
+    const chave = `${rotaPublica}:${ip}:${tenantChave}`;
     const instante = agora();
-    if (usoPublico.size > 10_000) {
+    if (usoPublico.size > 1_000) {
       for (const [k, v] of usoPublico) {
         if (instante - v.janelaInicio >= janelaMs) usoPublico.delete(k);
       }
@@ -162,7 +263,11 @@ export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agor
     const metodo = req.method ?? 'GET';
     try {
       if (metodo === 'GET' && rota === '/api/saude') {
-        return responder(res, 200, { ok: true, servico: 'canal-oficial', resumo: resumo(estado) });
+        // Saúde pública mínima: contagens globais cross-tenant aqui
+        // vazariam volume de denúncias/alertas/clientes de todos os
+        // tenants para qualquer visitante (ESP-11). Número é dado do
+        // tenant, lido autenticado nas rotas dele.
+        return responder(res, 200, { ok: true, servico: 'canal-oficial' });
       }
       // Página pública de verificação (sem autenticação, só leitura).
       const publico = rota.match(/^\/api\/publico\/([a-z0-9-]+)$/);
@@ -208,7 +313,7 @@ export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agor
         for (const usado of codigosUsados) {
           if (Number(usado.split(':')[1]) < janelaAtual - 1) codigosUsados.delete(usado);
         }
-        const resultado = validarCodigo(segredoCodigo, tenant.id, corpo.codigo, agora(), codigosUsados);
+        const resultado = validarCodigo(segredo, tenant.id, corpo.codigo, agora(), codigosUsados);
         if (resultado.ok) {
           falhasCodigo.delete(chave);
         } else {
@@ -231,8 +336,14 @@ export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agor
         if (registro.ate > agora()) return responder429(res, registro.ate - agora());
         const corpo = await lerCorpo(req);
         const usuario = usuarios.get(String(corpo.usuario ?? ''));
-        const confere = usuario
-          && timingSafeEqual(Buffer.from(hashSenha(corpo.senha ?? '', usuario.sal)), Buffer.from(usuario.hash));
+        // Custo uniforme: usuário inexistente paga o mesmo scrypt
+        // contra sal/hash fictícios e recebe a mesma resposta — nem o
+        // tempo nem o corpo enumeram quais contas existem.
+        const sal = usuario?.sal ?? salFicticio;
+        const hashEsperado = usuario?.hash ?? hashFicticio;
+        const hashCalculado = hashSenha(corpo.senha ?? '', sal);
+        const confere = Boolean(usuario)
+          && timingSafeEqual(Buffer.from(hashCalculado), Buffer.from(hashEsperado));
         if (!confere) {
           registro.n += 1;
           if (registro.n >= 5) { registro.ate = agora() + 60_000; registro.n = 0; }
@@ -250,6 +361,15 @@ export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agor
         auditar(usuario.usuario, 'login', usuario.tenantId, 'Login aceito.');
         return responder(res, 200, { token, papel: usuario.papel, tenantId: usuario.tenantId });
       }
+      if (metodo === 'POST' && rota === '/api/logout') {
+        // Revogação imediata da sessão apresentada (token vazado não
+        // espera as 8 h de expiração). Sem sessão, 401 uniforme.
+        const sessao = sessaoDe(req);
+        if (!sessao) return responder(res, 401, { erro: 'nao-autenticado' });
+        sessoes.delete((req.headers.authorization ?? '').slice(7));
+        auditar(sessao.usuario, 'logout', sessao.tenantId, 'Sessão revogada.');
+        return responder(res, 200, { ok: true });
+      }
       // Rotas autenticadas do tenant da sessão.
       const doTenant = rota.match(/^\/api\/tenant\/([a-z0-9-]+)\/(denuncias|alertas|clientes|auditoria|exportar|excluir|purgar|codigo)$/);
       if (doTenant) {
@@ -257,7 +377,7 @@ export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agor
         if (metodo === 'GET' && recurso === 'codigo') {
           const sessao = autorizar(req, res, 'codigo:ler', tenantId);
           if (!sessao) return;
-          const codigo = codigoRotativo(segredoCodigo, tenantId, agora());
+          const codigo = codigoRotativo(segredo, tenantId, agora());
           auditar(sessao.usuario, 'codigo:ler', tenantId, 'Código vigente lido por quem atende.');
           return responder(res, 200, {
             codigoConfirmacao: codigo.codigoFormatado, codigoValidoAte: codigo.validoAte,
@@ -287,7 +407,10 @@ export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agor
         if (metodo === 'GET' && recurso === 'auditoria') {
           if (!autorizar(req, res, 'auditoria:ler', tenantId)) return;
           return responder(res, 200, {
-            trilha: estado.auditoria.filter((r) => r.tenantId === tenantId || r.tenantId === null),
+            // Só registros do próprio tenant: registros globais
+            // (tenantId null, ex.: login recusado) não vazam para
+            // admin de tenant nenhum; a integridade é da trilha toda.
+            trilha: estado.auditoria.filter((r) => r.tenantId === tenantId),
             integridade: verificarTrilha(estado.auditoria),
           });
         }
@@ -334,11 +457,23 @@ export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agor
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const senhaGerada = process.env.CANAL_ADMIN_SENHA ? null : randomBytes(9).toString('base64url');
-  const { servidor } = criarServidor({ senhaAdmin: process.env.CANAL_ADMIN_SENHA ?? senhaGerada });
+  // Fail-closed: configuração inválida/incompleta derruba a subida com
+  // o nome da variável que falta — nunca sobe com credencial fraca,
+  // compartilhada ou gerada em produção.
+  const config = resolverConfiguracao(process.env);
+  const { servidor } = criarServidor({ senhas: config.senhas, segredoCodigo: config.segredoCodigo });
   servidor.listen(PORTA, '127.0.0.1', () => {
-    console.log(`Canal Oficial (servidor SaaS local) em http://127.0.0.1:${PORTA}/api/saude`);
-    console.log('Usuários demo: admin-defensoria, operador-defensoria, admin-advocacia');
-    if (senhaGerada) console.log(`Senha efêmera desta execução (não versionada): ${senhaGerada}`);
+    console.log(`Canal Oficial (ambiente: ${config.ambiente}) em http://127.0.0.1:${PORTA}/api/saude`);
+    // Estado 100% em memória nesta versão: sessões, denúncias e trilha
+    // somem no restart. Aviso explícito na subida para ninguém operar
+    // achando que há persistência (desenho em docs/architecture.md).
+    console.warn('AVISO: estado em memória — sessões, denúncias e auditoria somem ao reiniciar. '
+      + 'Produção pede banco com isolamento por tenant (docs/architecture.md).');
+    if (config.senhasGeradas) {
+      console.log('Senhas efêmeras desta execução demo (distintas por usuário, não versionadas):');
+      for (const { usuario } of USUARIOS) console.log(`  ${usuario}: ${config.senhas[usuario]}`);
+    } else {
+      console.log(`Usuários: ${USUARIOS.map((u) => u.usuario).join(', ')} (senhas do ambiente)`);
+    }
   });
 }

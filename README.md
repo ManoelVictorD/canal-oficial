@@ -31,7 +31,7 @@ npm run dev           # interface (demonstração) em desenvolvimento
 npm run build         # build da interface para o Pages
 ```
 
-No servidor, os usuários de demonstração são `admin-defensoria`, `operador-defensoria` e `admin-advocacia`. Se `CANAL_ADMIN_SENHA` não estiver definida, uma **senha efêmera é gerada na subida e impressa uma única vez** no terminal local — nenhum valor real é versionado. Em produção, defina `CANAL_ADMIN_SENHA` e `CANAL_SEGREDO_CODIGO` por variável de ambiente e sirva atrás de HTTPS (ver [docs/architecture.md](docs/architecture.md)).
+No servidor, cada usuário tem a **própria senha** — `admin-defensoria`, `operador-defensoria` e `admin-advocacia` nunca compartilham credencial (a senha do operador não abre o admin nem o outro tenant). Na demo local, **três senhas efêmeras distintas são geradas na subida e impressas uma única vez** no terminal local — nenhum valor real é versionado. Em produção/homologação (`CANAL_AMBIENTE=producao`), a subida é fail-closed: exige `CANAL_SENHA_ADMIN_DEFENSORIA`, `CANAL_SENHA_OPERADOR_DEFENSORIA` e `CANAL_SENHA_ADMIN_ADVOCACIA` distintas (≥12 caracteres) e `CANAL_SEGREDO_CODIGO` (≥32), atrás de HTTPS; a antiga senha compartilhada `CANAL_ADMIN_SENHA` é recusada (ver [docs/architecture.md](docs/architecture.md)). O estado é em memória nesta versão e a subida avisa isso no terminal: sessões, denúncias e auditoria somem ao reiniciar.
 
 Exemplo rápido:
 
@@ -59,7 +59,7 @@ Cobertura no nascimento: linhas 100%, funções 97,95%, branches 81,74%, stateme
 
 ## Segurança
 
-CSP restritiva, frame-buster, console silencioso, axe + visual em 3 viewports (1440×900, 768×1024, 390×844), SAST (Semgrep/CodeQL), Trivy, Gitleaks com `[extend]`, TruffleHog, SBOM, actions pinadas por SHA com `actions.lock`, Dependabot com cooldown, branch protection. No servidor: senha com scrypt + comparação em tempo constante, sessão com expiração, limite de tentativas de login, rate limit por IP+tenant nas rotas públicas com bloqueio progressivo na validação do código, purga de retenção isolada por tenant, tetos de coleção por tenant, limite de corpo, headers de segurança e autorização por papel/tenant. Detalhes em [THREAT-MODEL.md](THREAT-MODEL.md), [docs/MATRIZ-TESTES.md](docs/MATRIZ-TESTES.md) e [SECURITY.md](SECURITY.md).
+CSP restritiva, frame-buster, console silencioso, axe + visual em 3 viewports (1440×900, 768×1024, 390×844), SAST (Semgrep/CodeQL), Trivy, Gitleaks com `[extend]`, TruffleHog, SBOM, actions pinadas por SHA com `actions.lock`, Dependabot com cooldown, branch protection. No servidor: senha por usuário/papel/tenant com scrypt + comparação em tempo constante e custo uniforme no login (usuário inexistente paga o mesmo scrypt), sessão com expiração e logout que revoga na hora, `/api/saude` pública sem contagens cross-tenant, código rotativo derivado por HMAC-SHA256, limite de tentativas de login, rate limit por IP+tenant nas rotas públicas com bloqueio progressivo na validação do código, purga de retenção isolada por tenant, tetos de coleção por tenant, limite de corpo, headers de segurança e autorização por papel/tenant. Detalhes em [THREAT-MODEL.md](THREAT-MODEL.md), [docs/MATRIZ-TESTES.md](docs/MATRIZ-TESTES.md) e [SECURITY.md](SECURITY.md).
 
 - **Canary token (A49) plantado em 18/12/2026:** https://9e52ffl0e0sypwavwozbwnh54.canarytokens.com/ — tripwire de detecção (web bug, memo conforme o repositório); se alguém acessar, o alerta chega ao e-mail do mantenedor. Nunca acessada por nós; a trava `canary-trava` confere a presença aqui e no THREAT-MODEL sem acessar a URL.
 

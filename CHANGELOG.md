@@ -1,5 +1,27 @@
 # Changelog — Canal Oficial
 
+## 1.0.3 — 18/12/2026 (especialista segurança ofensiva, ESP-11)
+
+- Correção explorável: a **mesma senha** abria `admin-defensoria`,
+  `operador-defensoria` e `admin-advocacia` — quem recebia a senha do
+  papel menor escalava para admin e cruzava o tenant. Agora cada
+  usuário tem senha própria e distinta (variáveis
+  `CANAL_SENHA_ADMIN_DEFENSORIA`, `CANAL_SENHA_OPERADOR_DEFENSORIA`,
+  `CANAL_SENHA_ADMIN_ADVOCACIA`); demo local gera três efêmeras
+  distintas; produção/homologação é fail-closed sem as três (≥12,
+  distintas) e sem `CANAL_SEGREDO_CODIGO` ≥32, com allowlist de
+  ambientes/apelidos; a antiga `CANAL_ADMIN_SENHA` compartilhada é
+  recusada. Regressão adversarial: senha de um usuário não autentica
+  outro papel nem outro tenant.
+- Residuais do mesmo parecer: `/api/saude` pública mínima (sem
+  contagens cross-tenant); login com custo uniforme (usuário
+  inexistente paga o mesmo scrypt e recebe a mesma resposta);
+  `POST /api/logout` revoga a sessão na hora; auditoria do tenant não
+  devolve registros globais (`tenantId: null`); mapa de rate limit
+  público não cresce com tenant arbitrário; código rotativo derivado
+  por HMAC-SHA256 (vetor conhecido em teste); aviso explícito na
+  subida de que o estado é em memória e some no restart.
+
 ## 1.0.2 — 18/12/2026 (especialista back-end/API, ESP-05)
 
 - Correção de isolamento: a purga de retenção (`POST /api/tenant/:id/purgar`)

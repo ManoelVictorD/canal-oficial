@@ -6,9 +6,17 @@
   veredito, código rotativo, denúncia/alerta, trilha, LGPD, papéis.
   Sem DOM, sem rede, relógio por parâmetro (testável).
 - `src/server.mjs` — servidor SaaS Node puro (sem dependência de
-  runtime): rotas públicas de verificação, login com scrypt e sessão
-  com expiração, rotas de tenant com autorização e isolamento no
-  servidor, estado em memória semeado com demonstração fictícia.
+  runtime): rotas públicas de verificação, login com scrypt (senha
+  distinta por usuário/papel/tenant, custo uniforme contra enumeração)
+  e sessão com expiração + logout revogável, rotas de tenant com
+  autorização e isolamento no servidor, estado em memória semeado com
+  demonstração fictícia (a subida avisa que nada persiste no restart).
+  Credenciais por ambiente com fail-closed: demo local gera três
+  senhas efêmeras distintas; produção/homologação exige
+  `CANAL_SENHA_ADMIN_DEFENSORIA`, `CANAL_SENHA_OPERADOR_DEFENSORIA`,
+  `CANAL_SENHA_ADMIN_ADVOCACIA` (distintas, ≥12) e
+  `CANAL_SEGREDO_CODIGO` (≥32), com allowlist de ambientes/apelidos —
+  grafia de produção nunca cai no caminho de demo.
 - `src/main.js` + `index.html` — demonstração estática (Pages) com o
   mesmo núcleo e dados fictícios no navegador; PWA offline do shell.
 

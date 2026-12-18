@@ -4,12 +4,16 @@ import { codigoRotativo } from '../src/lib/canal.js';
 
 // Integração HTTP real contra o servidor SaaS (porta efêmera em loopback):
 // isolamento multi-tenant adversarial e autorização no servidor.
-const SENHA = 'senha-de-teste-local';
+const SENHAS = {
+  'admin-defensoria': 'senha-admin-defensoria-teste',
+  'operador-defensoria': 'senha-operador-defensoria-teste',
+  'admin-advocacia': 'senha-admin-advocacia-teste',
+};
 let base;
 let servidor;
 
 beforeAll(async () => {
-  ({ servidor } = criarServidor({ senhaAdmin: SENHA, segredoCodigo: 'segredo-http-teste' }));
+  ({ servidor } = criarServidor({ senhas: SENHAS, segredoCodigo: 'segredo-http-teste' }));
   await new Promise((resolve) => servidor.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${servidor.address().port}`;
 });
@@ -27,7 +31,7 @@ async function chamar(metodo, rota, { token, corpo } = {}) {
   return { status: resposta.status, dados: await resposta.json(), cabecalhos: resposta.headers };
 }
 async function login(usuario) {
-  const r = await chamar('POST', '/api/login', { corpo: { usuario, senha: SENHA } });
+  const r = await chamar('POST', '/api/login', { corpo: { usuario, senha: SENHAS[usuario] } });
   expect(r.status).toBe(200);
   return r.dados.token;
 }
@@ -36,7 +40,7 @@ describe('servidor SaaS — público', () => {
   it('saúde e página pública SEM o código vigente (publicado, o impostor leria)', async () => {
     const saude = await chamar('GET', '/api/saude');
     expect(saude.status).toBe(200);
-    expect(saude.dados.resumo.tenants).toBe(2);
+    expect(saude.dados).toEqual({ ok: true, servico: 'canal-oficial' }); // sem contagens cross-tenant
     const pub = await chamar('GET', '/api/publico/defensoria-exemplo');
     expect(pub.status).toBe(200);
     expect(pub.dados.codigoConfirmacao).toBeUndefined();
@@ -133,7 +137,7 @@ describe('servidor SaaS — purga isolada e rate limit público (ESP-05)', () =>
   let estado2;
   beforeAll(async () => {
     ({ servidor: servidor2, estado: estado2 } = criarServidor({
-      senhaAdmin: SENHA, segredoCodigo: 'segredo-rate-limit', agora: () => relogio,
+      senhas: SENHAS, segredoCodigo: 'segredo-rate-limit', agora: () => relogio,
     }));
     await new Promise((resolve) => servidor2.listen(0, '127.0.0.1', resolve));
     base2 = `http://127.0.0.1:${servidor2.address().port}`;
@@ -151,7 +155,7 @@ describe('servidor SaaS — purga isolada e rate limit público (ESP-05)', () =>
     return { status: resposta.status, dados: await resposta.json(), cabecalhos: resposta.headers };
   }
   async function login2(usuario) {
-    const r = await chamar2('POST', '/api/login', { corpo: { usuario, senha: SENHA } });
+    const r = await chamar2('POST', '/api/login', { corpo: { usuario, senha: SENHAS[usuario] } });
     expect(r.status).toBe(200);
     return r.dados.token;
   }
