@@ -72,3 +72,12 @@ CSP restritiva, frame-buster, console silencioso, axe + visual em 3 viewports (1
 ## Licença
 
 MIT — ver [LICENSE](LICENSE).
+
+## Como usar
+
+```bash
+npm ci --ignore-scripts
+npm run dev
+```
+
+Testes: rode a suíte do repositório antes de qualquer mudança (comando no `package.json`/CI). Contribuição: veja `CONTRIBUTING.md`.

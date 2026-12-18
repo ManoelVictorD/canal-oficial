@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" lang="pt-BR" lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -12,6 +12,16 @@
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <script src="./frame-buster.js"></script>
 <link rel="stylesheet" href="./src/styles.css">
+<style data-elevacao-a11y>
+:focus-visible{outline:3px solid currentColor;outline-offset:2px}
+.skip-link{position:absolute;left:-9999px;top:0;padding:.6rem 1rem;background:#111827;color:#fff;z-index:9999}
+.skip-link:focus{left:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+</style>
+<meta property="og:title" content="Canal Oficial">
+<meta property="og:description" content="Canal Oficial: infraestrutura SaaS multi-tenant para escritório e defensoria provarem seu canal oficial contra falso advogado/defensor — página pública de verificação, código de co">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
 </head>
 <body>
 <header class="topo"><div class="interno">
@@ -23,5 +33,6 @@
 <footer class="rodape"><p>Canal Oficial — <strong>quem prova o canal é o escritório, não o impostor</strong>. Nunca informe senha, biometria ou Pix a quem ligou para você: desligue e ligue para o número oficial. <a href="#/metodo">Método e fontes</a>.</p></footer>
 <div id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="./src/main.js"></script>
+<script src="register-sw.js" defer></script>
 </body>
 </html>
