@@ -20,7 +20,9 @@
   devolve registros globais (`tenantId: null`); mapa de rate limit
   público não cresce com tenant arbitrário; código rotativo derivado
   por HMAC-SHA256 (vetor conhecido em teste); aviso explícito na
-  subida de que o estado é em memória e some no restart.
+  subida de que o estado é em memória e some no restart. Orçamento de
+  bytes recalibrado pelo medido (76359 B, margem de 5% — menor que os
+  15% originais) pelo crescimento nomeado desta correção de segurança.
 
 ## 1.0.2 — 18/12/2026 (especialista back-end/API, ESP-05)
 

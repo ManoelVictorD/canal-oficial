@@ -3,6 +3,6 @@
     "src",
     "index.html"
   ],
-  "maxBytes": 72256,
-  "nota": "medido 62805 bytes em 18/12/2026 +15% ratchet; meta: reduzir"
+  "maxBytes": 80177,
+  "nota": "medido 76359 bytes em 18/12/2026 após correção ESP-11 (credencial por usuário + fail-closed + HMAC) +5% ratchet (margem menor que os 15% originais); meta: reduzir"
 }

@@ -5,16 +5,10 @@
 // número e denuncia. Autorização é decidida AQUI, nunca só no cliente.
 //
 // Uso: npm run server   (http://127.0.0.1:4174)
-// Credencial POR USUÁRIO (papel + tenant): admin-defensoria,
-// operador-defensoria e admin-advocacia têm senhas DISTINTAS — a senha
-// do operador nunca abre o admin nem o outro tenant (ESP-11). Na demo
-// local (CANAL_AMBIENTE ausente/desenvolvimento) três senhas efêmeras
-// distintas são geradas na subida e impressas uma única vez no terminal
-// local. Em produção/homologação a subida é fail-closed: exige
-// CANAL_SENHA_ADMIN_DEFENSORIA, CANAL_SENHA_OPERADOR_DEFENSORIA,
-// CANAL_SENHA_ADMIN_ADVOCACIA (distintas, ≥12) e CANAL_SEGREDO_CODIGO
-// (≥32) por variável de ambiente, atrás de HTTPS (docs/architecture.md).
-// A antiga CANAL_ADMIN_SENHA compartilhada é recusada de propósito.
+// Credencial POR USUÁRIO (papel + tenant), senhas DISTINTAS (ESP-11):
+// demo local gera três efêmeras distintas; produção/homologação é
+// fail-closed sem CANAL_SENHA_* (≥12, distintas) e CANAL_SEGREDO_CODIGO
+// (≥32), atrás de HTTPS. CANAL_ADMIN_SENHA compartilhada é recusada.
 import { createServer } from 'node:http';
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import {
@@ -46,19 +40,17 @@ const LIMITE_CORPO = 64 * 1024;
 const SENHA_MINIMA = 12;
 const SEGREDO_MINIMO = 32;
 
-// Um usuário por papel/tenant, cada um com a SUA variável de ambiente.
-// Compartilhar senha entre papéis anula o isolamento por sessão: quem
-// recebe a senha menor (operador) escalaria para admin e cruzaria o
-// tenant. Por isso duplicidade é erro de configuração, não opção.
+// Um usuário por papel/tenant, cada um com a SUA variável: compartilhar
+// senha anula o isolamento (operador escalaria p/ admin e cruzaria o
+// tenant), então duplicidade é erro de configuração.
 export const USUARIOS = [
   { usuario: 'admin-defensoria', papel: 'admin', tenantId: 'defensoria-exemplo', variavel: 'CANAL_SENHA_ADMIN_DEFENSORIA' },
   { usuario: 'operador-defensoria', papel: 'operador', tenantId: 'defensoria-exemplo', variavel: 'CANAL_SENHA_OPERADOR_DEFENSORIA' },
   { usuario: 'admin-advocacia', papel: 'admin', tenantId: 'advocacia-exemplo', variavel: 'CANAL_SENHA_ADMIN_ADVOCACIA' },
 ];
 
-// Allowlist de ambientes com apelidos mapeados: grafia de produção
-// nunca cai no caminho de demo (fail-open por apelido), e ambiente
-// desconhecido recusa a subida em vez de adivinhar.
+// Allowlist de ambientes/apelidos: grafia de produção nunca cai na
+// demo (fail-open por apelido); desconhecido recusa a subida.
 /** @type {Map<string, string>} */
 const AMBIENTES = new Map();
 for (const apelido of ['producao', 'produção', 'production', 'prod', 'prd']) AMBIENTES.set(apelido, 'producao');
@@ -78,13 +70,8 @@ function validarSenhas(senhas) {
   return Object.fromEntries(USUARIOS.map(({ usuario }) => [usuario, senhas[usuario]]));
 }
 
-/**
- * Resolve a configuração de credenciais do ambiente, fail-closed:
- * produção/homologação exige as três senhas próprias e o segredo do
- * código; demo local gera efêmeras distintas. Configuração parcial
- * (algumas variáveis sim, outras não) é recusada em qualquer ambiente.
- * @param {Record<string, string | undefined>} [env]
- */
+/** Credenciais do ambiente, fail-closed (parcial é recusado sempre).
+ * @param {Record<string, string | undefined>} [env] */
 export function resolverConfiguracao(env = process.env) {
   if (env.CANAL_ADMIN_SENHA) {
     throw new Error('CANAL_ADMIN_SENHA (senha compartilhada) não é mais aceita: '
@@ -149,14 +136,12 @@ export function criarUsuarios(senhas) {
 /** @param {{ senhas?: Record<string, string>, segredoCodigo?: string, agora?: () => number }} [opcoes] */
 export function criarServidor({ senhas, segredoCodigo, agora = () => Date.now() } = {}) {
   const estado = estadoDemo(agora());
-  // Sem senhas explícitas (uso embutido/teste), gera três efêmeras
-  // distintas — o caminho de subida real passa por resolverConfiguracao.
+  // Sem senhas explícitas (embutido/teste): três efêmeras distintas.
   const usuarios = criarUsuarios(senhas ?? Object.fromEntries(
     USUARIOS.map(({ usuario }) => [usuario, randomBytes(18).toString('base64url')]),
   ));
   const segredo = segredoCodigo ?? randomBytes(32).toString('hex');
-  // Usuário fictício para o login pagar o mesmo scrypt quando o usuário
-  // não existe — sem isso, o tempo de resposta enumera contas válidas.
+  // Sal/hash fictícios: login de usuário inexistente paga o mesmo scrypt.
   const salFicticio = randomBytes(12).toString('hex');
   const hashFicticio = hashSenha(randomBytes(18).toString('base64url'), salFicticio);
   const sessoes = new Map(); // token -> { usuario, papel, tenantId, expiraEm }
@@ -193,9 +178,7 @@ export function criarServidor({ senhas, segredoCodigo, agora = () => Date.now() 
   function limitarPublico(req, rotaPublica, tenantId) {
     const { max, janelaMs } = LIMITES_PUBLICOS[rotaPublica];
     const ip = req.socket.remoteAddress ?? 'local';
-    // Tenant inexistente cai num balde único: texto arbitrário do
-    // cliente na chave faria o mapa crescer sem limite dentro da
-    // janela (DoS de memória lento). Tenant real mantém teto próprio.
+    // Tenant inexistente = balde único (mapa não cresce c/ texto livre).
     const tenantChave = estado.tenants.some((t) => t.id === tenantId) ? tenantId : 'inexistente';
     const chave = `${rotaPublica}:${ip}:${tenantChave}`;
     const instante = agora();
@@ -263,10 +246,7 @@ export function criarServidor({ senhas, segredoCodigo, agora = () => Date.now() 
     const metodo = req.method ?? 'GET';
     try {
       if (metodo === 'GET' && rota === '/api/saude') {
-        // Saúde pública mínima: contagens globais cross-tenant aqui
-        // vazariam volume de denúncias/alertas/clientes de todos os
-        // tenants para qualquer visitante (ESP-11). Número é dado do
-        // tenant, lido autenticado nas rotas dele.
+        // Saúde mínima: contagens cross-tenant vazariam p/ visitante.
         return responder(res, 200, { ok: true, servico: 'canal-oficial' });
       }
       // Página pública de verificação (sem autenticação, só leitura).
@@ -336,9 +316,7 @@ export function criarServidor({ senhas, segredoCodigo, agora = () => Date.now() 
         if (registro.ate > agora()) return responder429(res, registro.ate - agora());
         const corpo = await lerCorpo(req);
         const usuario = usuarios.get(String(corpo.usuario ?? ''));
-        // Custo uniforme: usuário inexistente paga o mesmo scrypt
-        // contra sal/hash fictícios e recebe a mesma resposta — nem o
-        // tempo nem o corpo enumeram quais contas existem.
+        // Custo/resposta uniformes: não enumera contas por tempo nem corpo.
         const sal = usuario?.sal ?? salFicticio;
         const hashEsperado = usuario?.hash ?? hashFicticio;
         const hashCalculado = hashSenha(corpo.senha ?? '', sal);
@@ -362,8 +340,7 @@ export function criarServidor({ senhas, segredoCodigo, agora = () => Date.now() 
         return responder(res, 200, { token, papel: usuario.papel, tenantId: usuario.tenantId });
       }
       if (metodo === 'POST' && rota === '/api/logout') {
-        // Revogação imediata da sessão apresentada (token vazado não
-        // espera as 8 h de expiração). Sem sessão, 401 uniforme.
+        // Revoga a sessão apresentada já (sem esperar as 8 h).
         const sessao = sessaoDe(req);
         if (!sessao) return responder(res, 401, { erro: 'nao-autenticado' });
         sessoes.delete((req.headers.authorization ?? '').slice(7));
@@ -407,9 +384,7 @@ export function criarServidor({ senhas, segredoCodigo, agora = () => Date.now() 
         if (metodo === 'GET' && recurso === 'auditoria') {
           if (!autorizar(req, res, 'auditoria:ler', tenantId)) return;
           return responder(res, 200, {
-            // Só registros do próprio tenant: registros globais
-            // (tenantId null, ex.: login recusado) não vazam para
-            // admin de tenant nenhum; a integridade é da trilha toda.
+            // Só o próprio tenant; globais (null) não vazam p/ admin.
             trilha: estado.auditoria.filter((r) => r.tenantId === tenantId),
             integridade: verificarTrilha(estado.auditoria),
           });
@@ -457,16 +432,12 @@ export function criarServidor({ senhas, segredoCodigo, agora = () => Date.now() 
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  // Fail-closed: configuração inválida/incompleta derruba a subida com
-  // o nome da variável que falta — nunca sobe com credencial fraca,
-  // compartilhada ou gerada em produção.
+  // Fail-closed: config inválida derruba a subida nomeando a variável.
   const config = resolverConfiguracao(process.env);
   const { servidor } = criarServidor({ senhas: config.senhas, segredoCodigo: config.segredoCodigo });
   servidor.listen(PORTA, '127.0.0.1', () => {
     console.log(`Canal Oficial (ambiente: ${config.ambiente}) em http://127.0.0.1:${PORTA}/api/saude`);
-    // Estado 100% em memória nesta versão: sessões, denúncias e trilha
-    // somem no restart. Aviso explícito na subida para ninguém operar
-    // achando que há persistência (desenho em docs/architecture.md).
+    // Aviso: estado em memória some no restart (docs/architecture.md).
     console.warn('AVISO: estado em memória — sessões, denúncias e auditoria somem ao reiniciar. '
       + 'Produção pede banco com isolamento por tenant (docs/architecture.md).');
     if (config.senhasGeradas) {
