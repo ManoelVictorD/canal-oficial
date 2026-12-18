@@ -1,0 +1,248 @@
+// server.mjs — servidor SaaS local do Canal Oficial (Node puro, sem
+// dependência de runtime). Multi-tenant com isolamento no servidor:
+// cada usuário autenticado pertence a UM tenant e um papel
+// (admin/operador); o público só lê a página de verificação, verifica
+// número e denuncia. Autorização é decidida AQUI, nunca só no cliente.
+//
+// Uso: npm run server   (http://127.0.0.1:4174)
+// Credencial de demonstração: se CANAL_ADMIN_SENHA não estiver definida,
+// uma senha efêmera é GERADA na subida e impressa uma única vez no
+// terminal local — nenhum valor real é versionado. Em produção, defina
+// CANAL_ADMIN_SENHA e CANAL_SEGREDO_CODIGO por variável de ambiente e
+// sirva atrás de HTTPS (ver docs/architecture.md).
+import { createServer } from 'node:http';
+import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import {
+  codigoRotativo, estadoDemo, excluirTenant, exportarTenant, normalizarCliente,
+  normalizarTenant, pode, purgarDenunciasAntigas, registrarAuditoria,
+  registrarDenuncia, resumo, validarCodigo, verificarNumero, verificarTrilha,
+} from './lib/canal.js';
+
+const PORTA = Number(process.env.CANAL_PORTA ?? 4174);
+const SEGREDO_CODIGO = process.env.CANAL_SEGREDO_CODIGO ?? randomBytes(24).toString('hex');
+const SESSAO_MS = 8 * 60 * 60 * 1000;
+const LIMITE_CORPO = 64 * 1024;
+
+function hashSenha(senha, sal) {
+  return scryptSync(String(senha), sal, 32).toString('hex');
+}
+
+// Usuários de demonstração (um admin e um operador por tenant demo).
+// A senha é efêmera/gerada ou vem do ambiente — nunca do repositório.
+export function criarUsuarios(senhaAdmin) {
+  const usuarios = new Map();
+  const registrar = (usuario, senha, papel, tenantId) => {
+    const sal = randomBytes(12).toString('hex');
+    usuarios.set(usuario, { usuario, papel, tenantId, sal, hash: hashSenha(senha, sal) });
+  };
+  registrar('admin-defensoria', senhaAdmin, 'admin', 'defensoria-exemplo');
+  registrar('operador-defensoria', senhaAdmin, 'operador', 'defensoria-exemplo');
+  registrar('admin-advocacia', senhaAdmin, 'admin', 'advocacia-exemplo');
+  return usuarios;
+}
+
+/** @param {{ senhaAdmin?: string, segredoCodigo?: string, agora?: () => number }} [opcoes] */
+export function criarServidor({ senhaAdmin, segredoCodigo = SEGREDO_CODIGO, agora = () => Date.now() } = {}) {
+  const estado = estadoDemo(agora());
+  const usuarios = criarUsuarios(senhaAdmin ?? randomBytes(9).toString('base64url'));
+  const sessoes = new Map(); // token -> { usuario, papel, tenantId, expiraEm }
+  const codigosUsados = new Set();
+  const tentativasLogin = new Map(); // ip -> { n, ate }
+
+  const auditar = (ator, acao, tenantId, detalhe) =>
+    registrarAuditoria(estado.auditoria, { ator, acao, tenantId, detalhe }, agora());
+
+  function responder(res, status, corpo) {
+    const texto = JSON.stringify(corpo);
+    res.writeHead(status, {
+      'content-type': 'application/json; charset=utf-8',
+      'x-content-type-options': 'nosniff',
+      'x-frame-options': 'DENY',
+      'referrer-policy': 'no-referrer',
+      'cache-control': 'no-store',
+      'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+    });
+    res.end(texto);
+  }
+
+  function lerCorpo(req) {
+    return new Promise((resolve, reject) => {
+      const partes = [];
+      let total = 0;
+      req.on('data', (parte) => {
+        total += parte.length;
+        // Acima do limite, drena sem guardar (não destrói o socket: o
+        // cliente recebe o 413 limpo em vez de conexão cortada).
+        if (total <= LIMITE_CORPO) partes.push(parte);
+      });
+      req.on('end', () => {
+        if (total > LIMITE_CORPO) { reject(Object.assign(new Error('corpo-grande'), { status: 413 })); return; }
+        if (total === 0) { resolve({}); return; }
+        try { resolve(JSON.parse(Buffer.concat(partes).toString('utf8'))); }
+        catch { reject(Object.assign(new Error('json-invalido'), { status: 400 })); }
+      });
+      req.on('error', reject);
+    });
+  }
+
+  function sessaoDe(req) {
+    const cabecalho = req.headers.authorization ?? '';
+    const token = cabecalho.startsWith('Bearer ') ? cabecalho.slice(7) : '';
+    const sessao = sessoes.get(token);
+    if (!sessao) return null;
+    if (sessao.expiraEm < agora()) { sessoes.delete(token); return null; }
+    return sessao;
+  }
+
+  // Portão de autorização: papel + isolamento de tenant. Acesso a outro
+  // tenant responde 404 (não confirma existência) — isolamento provado
+  // por teste adversarial em tests/servidor.test.js.
+  function autorizar(req, res, acao, tenantId) {
+    const sessao = sessaoDe(req);
+    if (!sessao) { responder(res, 401, { erro: 'nao-autenticado' }); return null; }
+    if (tenantId && sessao.tenantId !== tenantId) { responder(res, 404, { erro: 'nao-encontrado' }); return null; }
+    if (!pode(sessao.papel, acao)) { responder(res, 403, { erro: 'sem-permissao', acao }); return null; }
+    return sessao;
+  }
+
+  async function tratar(req, res) {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const rota = url.pathname;
+    const metodo = req.method ?? 'GET';
+    try {
+      if (metodo === 'GET' && rota === '/api/saude') {
+        return responder(res, 200, { ok: true, servico: 'canal-oficial', resumo: resumo(estado) });
+      }
+      // Página pública de verificação (sem autenticação, só leitura).
+      const publico = rota.match(/^\/api\/publico\/([a-z0-9-]+)$/);
+      if (metodo === 'GET' && publico) {
+        const tenant = estado.tenants.find((t) => t.id === publico[1]);
+        if (!tenant) return responder(res, 404, { erro: 'nao-encontrado' });
+        const codigo = codigoRotativo(segredoCodigo, tenant.id, agora());
+        return responder(res, 200, {
+          tenant, codigoConfirmacao: codigo.codigoFormatado, codigoValidoAte: codigo.validoAte,
+        });
+      }
+      if (metodo === 'POST' && rota === '/api/publico/verificar') {
+        const corpo = await lerCorpo(req);
+        const tenant = estado.tenants.find((t) => t.id === corpo.tenantId);
+        if (!tenant) return responder(res, 404, { erro: 'nao-encontrado' });
+        return responder(res, 200, verificarNumero(tenant, corpo.numero, estado.denuncias));
+      }
+      if (metodo === 'POST' && rota === '/api/publico/denunciar') {
+        const corpo = await lerCorpo(req);
+        const resultado = registrarDenuncia(estado, corpo.tenantId, corpo.numero, corpo.relato, agora());
+        if (!resultado.ok) return responder(res, 422, { erro: resultado.motivo });
+        auditar('publico', 'denuncia:criar', corpo.tenantId, `Denúncia ${resultado.denuncia.id} (${resultado.alertas.length} alertas locais).`);
+        return responder(res, 201, { denuncia: resultado.denuncia, alertasGerados: resultado.alertas.length, duplicada: resultado.duplicada });
+      }
+      if (metodo === 'POST' && rota === '/api/publico/validar-codigo') {
+        const corpo = await lerCorpo(req);
+        const tenant = estado.tenants.find((t) => t.id === corpo.tenantId);
+        if (!tenant) return responder(res, 404, { erro: 'nao-encontrado' });
+        const resultado = validarCodigo(segredoCodigo, tenant.id, corpo.codigo, agora(), codigosUsados);
+        return responder(res, resultado.ok ? 200 : 422, resultado);
+      }
+      if (metodo === 'POST' && rota === '/api/login') {
+        const ip = req.socket.remoteAddress ?? 'local';
+        const registro = tentativasLogin.get(ip) ?? { n: 0, ate: 0 };
+        if (registro.ate > agora()) return responder(res, 429, { erro: 'muitas-tentativas' });
+        const corpo = await lerCorpo(req);
+        const usuario = usuarios.get(String(corpo.usuario ?? ''));
+        const confere = usuario
+          && timingSafeEqual(Buffer.from(hashSenha(corpo.senha ?? '', usuario.sal)), Buffer.from(usuario.hash));
+        if (!confere) {
+          registro.n += 1;
+          if (registro.n >= 5) { registro.ate = agora() + 60_000; registro.n = 0; }
+          tentativasLogin.set(ip, registro);
+          auditar('anonimo', 'login:recusado', null, 'Tentativa de login recusada.');
+          return responder(res, 401, { erro: 'credencial-invalida' });
+        }
+        tentativasLogin.delete(ip);
+        const token = randomBytes(24).toString('base64url');
+        sessoes.set(token, {
+          usuario: usuario.usuario, papel: usuario.papel, tenantId: usuario.tenantId,
+          expiraEm: agora() + SESSAO_MS,
+        });
+        auditar(usuario.usuario, 'login', usuario.tenantId, 'Login aceito.');
+        return responder(res, 200, { token, papel: usuario.papel, tenantId: usuario.tenantId });
+      }
+      // Rotas autenticadas do tenant da sessão.
+      const doTenant = rota.match(/^\/api\/tenant\/([a-z0-9-]+)\/(denuncias|alertas|clientes|auditoria|exportar|excluir|purgar)$/);
+      if (doTenant) {
+        const [, tenantId, recurso] = doTenant;
+        if (metodo === 'GET' && recurso === 'denuncias') {
+          if (!autorizar(req, res, 'denuncia:listar', tenantId)) return;
+          return responder(res, 200, { denuncias: estado.denuncias.filter((d) => d.tenantId === tenantId) });
+        }
+        if (metodo === 'GET' && recurso === 'alertas') {
+          if (!autorizar(req, res, 'alerta:listar', tenantId)) return;
+          return responder(res, 200, { alertas: estado.alertas.filter((a) => a.tenantId === tenantId) });
+        }
+        if (metodo === 'POST' && recurso === 'clientes') {
+          const sessao = autorizar(req, res, 'cliente:cadastrar', tenantId);
+          if (!sessao) return;
+          const cliente = normalizarCliente(await lerCorpo(req));
+          if (!cliente) return responder(res, 422, { erro: 'cliente-recusado' });
+          (estado.clientes[tenantId] ??= []).push(cliente);
+          auditar(sessao.usuario, 'cliente:cadastrar', tenantId, `Cliente ${cliente.apelido} cadastrado (só apelido).`);
+          return responder(res, 201, { cliente });
+        }
+        if (metodo === 'GET' && recurso === 'auditoria') {
+          if (!autorizar(req, res, 'auditoria:ler', tenantId)) return;
+          return responder(res, 200, {
+            trilha: estado.auditoria.filter((r) => r.tenantId === tenantId || r.tenantId === null),
+            integridade: verificarTrilha(estado.auditoria),
+          });
+        }
+        if (metodo === 'GET' && recurso === 'exportar') {
+          const sessao = autorizar(req, res, 'lgpd:exportar', tenantId);
+          if (!sessao) return;
+          auditar(sessao.usuario, 'lgpd:exportar', tenantId, 'Exportação LGPD gerada.');
+          return responder(res, 200, exportarTenant(estado, tenantId));
+        }
+        if (metodo === 'POST' && recurso === 'purgar') {
+          const sessao = autorizar(req, res, 'lgpd:excluir', tenantId);
+          if (!sessao) return;
+          const removidas = purgarDenunciasAntigas(estado, agora());
+          auditar(sessao.usuario, 'lgpd:purgar', tenantId, `${removidas} denúncia(s) fora da retenção removidas.`);
+          return responder(res, 200, { removidas });
+        }
+        if (metodo === 'DELETE' && recurso === 'excluir') {
+          const sessao = autorizar(req, res, 'lgpd:excluir', tenantId);
+          if (!sessao) return;
+          const ok = excluirTenant(estado, tenantId);
+          auditar(sessao.usuario, 'lgpd:excluir', tenantId, ok ? 'Tenant excluído.' : 'Exclusão sem efeito.');
+          return responder(res, ok ? 200 : 404, { excluido: ok });
+        }
+      }
+      if (metodo === 'PUT' && rota.match(/^\/api\/tenant\/([a-z0-9-]+)$/)) {
+        const tenantId = rota.split('/')[3];
+        const sessao = autorizar(req, res, 'tenant:editar', tenantId);
+        if (!sessao) return;
+        const atualizado = normalizarTenant({ ...(await lerCorpo(req)), id: tenantId });
+        if (!atualizado) return responder(res, 422, { erro: 'tenant-recusado' });
+        const indice = estado.tenants.findIndex((t) => t.id === tenantId);
+        if (indice < 0) return responder(res, 404, { erro: 'nao-encontrado' });
+        estado.tenants[indice] = atualizado;
+        auditar(sessao.usuario, 'tenant:editar', tenantId, 'Canais oficiais atualizados.');
+        return responder(res, 200, { tenant: atualizado });
+      }
+      return responder(res, 404, { erro: 'rota-inexistente' });
+    } catch (erro) {
+      return responder(res, erro.status ?? 500, { erro: erro.status ? erro.message : 'erro-interno' });
+    }
+  }
+
+  return { servidor: createServer(tratar), estado, usuarios };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const senhaGerada = process.env.CANAL_ADMIN_SENHA ? null : randomBytes(9).toString('base64url');
+  const { servidor } = criarServidor({ senhaAdmin: process.env.CANAL_ADMIN_SENHA ?? senhaGerada });
+  servidor.listen(PORTA, '127.0.0.1', () => {
+    console.log(`Canal Oficial (servidor SaaS local) em http://127.0.0.1:${PORTA}/api/saude`);
+    console.log('Usuários demo: admin-defensoria, operador-defensoria, admin-advocacia');
+    if (senhaGerada) console.log(`Senha efêmera desta execução (não versionada): ${senhaGerada}`);
+  });
+}

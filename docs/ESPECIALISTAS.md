@@ -1,0 +1,30 @@
+# Especialistas por disciplina — canal-oficial (A110)
+
+Camada adicional aos 9 auditores AUD-01–09: nenhum substitui o outro.
+Vereditos do nascimento em 18/12/2026 sobre o HEAD do primeiro push
+(registrado no log do lote). Referência → decisão → evidência em cada
+linha; sem superfície é N/A justificado.
+
+| ID | Departamento | Veredito | Referência → decisão → evidência |
+|---|---|---|---|
+| ESP-01 | Produto/requisitos | PASSA | Alerta DPU 16/12/2026 → infraestrutura do escritório (não guia da vítima): lista oficial + código rotativo + veredito + denúncia/alerta |
+| ESP-02 | Arquitetura de software | PASSA | Núcleo puro `src/lib/canal.js` compartilhado UI/servidor; servidor Node sem dependência de runtime |
+| ESP-03 | UX/UI/design system | PASSA | Selo de cartório, tokens versionados, estados completos, docs/DESIGN.md |
+| ESP-04 | Front-end | PASSA | JS + checkJs, sem innerHTML (lint), console zero, UI ≤500 linhas |
+| ESP-05 | Back-end/API | PASSA | Multi-tenant com isolamento e RBAC no servidor, teste HTTP adversarial |
+| ESP-06 | Dados/BI | PASSA | Fonte datada com frescor agendado; trilha encadeada; importação valida integridade |
+| ESP-07 | Mobile | PASSA | PWA responsiva 390×844, SW shell network-first |
+| ESP-08 | Desktop | N/A | Sem app desktop: superfície inexistente |
+| ESP-09 | IoT/embarcado | N/A | Sem firmware/hardware: superfície inexistente |
+| ESP-10 | Cloud/DevOps/SRE | PASSA | Pages + CI completo + uptime/ZAP agendados; custo zero; desenho cloud em docs/architecture.md |
+| ESP-11 | Segurança ofensiva | PASSA | IDOR cross-tenant, replay, código expirado, força bruta e corpo gigante testados |
+| ESP-12 | Segurança defensiva/AppSec | PASSA | CSP, frame-buster, headers no servidor, canário A49, SAST/segredos no CI |
+| ESP-13 | Privacidade/LGPD | PASSA | Minimização (só apelido), exportação/exclusão/retenção, recusa de documento/contato |
+| ESP-14 | QA/testes todas camadas | PASSA | Unidade, HTTP, fuzz, mutação break 100%, coverage ratchet, visual/axe/console, antecipatórios |
+| ESP-15 | Performance | PASSA | Budget de bytes medido + ratchet; sem dependência de runtime |
+| ESP-16 | Acessibilidade | PASSA | Axe 0 serious/critical nos 3 viewports; foco visível; contraste AA |
+| ESP-17 | Código limpo/higiene | PASSA | Lint + typecheck reais; sem monolito; zero resíduo do modelo (grep) |
+| ESP-18 | Documentação/DX | PASSA | README com como rodar, THREAT-MODEL, DESIGN, MATRIZ, AUDITORIA, ESPECIALISTAS, architecture |
+| ESP-19 | Release/supply chain | PASSA | Lockfile, SBOM, actions por SHA + actions.lock, Dependabot cooldown |
+| ESP-20 | Observabilidade/incidente | PASSA | Trilha de auditoria + docs/INCIDENT-RESPONSE.md + uptime com issue |
+| ESP-21 | Dados/ML/IA | N/A | Sem modelo/ML/IA própria: superfície inexistente |

@@ -1,0 +1,113 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { criarServidor } from '../src/server.mjs';
+
+// Integração HTTP real contra o servidor SaaS (porta efêmera em loopback):
+// isolamento multi-tenant adversarial e autorização no servidor.
+const SENHA = 'senha-de-teste-local';
+let base;
+let servidor;
+
+beforeAll(async () => {
+  ({ servidor } = criarServidor({ senhaAdmin: SENHA, segredoCodigo: 'segredo-http-teste' }));
+  await new Promise((resolve) => servidor.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${servidor.address().port}`;
+});
+afterAll(() => new Promise((resolve) => servidor.close(resolve)));
+
+async function chamar(metodo, rota, { token, corpo } = {}) {
+  const resposta = await fetch(`${base}${rota}`, {
+    method: metodo,
+    headers: {
+      'content-type': 'application/json',
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+    body: corpo === undefined ? undefined : JSON.stringify(corpo),
+  });
+  return { status: resposta.status, dados: await resposta.json(), cabecalhos: resposta.headers };
+}
+async function login(usuario) {
+  const r = await chamar('POST', '/api/login', { corpo: { usuario, senha: SENHA } });
+  expect(r.status).toBe(200);
+  return r.dados.token;
+}
+
+describe('servidor SaaS — público', () => {
+  it('saúde e página pública com código vigente', async () => {
+    const saude = await chamar('GET', '/api/saude');
+    expect(saude.status).toBe(200);
+    expect(saude.dados.resumo.tenants).toBe(2);
+    const pub = await chamar('GET', '/api/publico/defensoria-exemplo');
+    expect(pub.status).toBe(200);
+    expect(pub.dados.codigoConfirmacao).toMatch(/^\d{3} \d{3}$/);
+    expect(pub.cabecalhos.get('x-frame-options')).toBe('DENY');
+    expect((await chamar('GET', '/api/publico/nao-existe')).status).toBe(404);
+  });
+  it('verificar e denunciar sem autenticação; código valida uma vez', async () => {
+    const v = await chamar('POST', '/api/publico/verificar',
+      { corpo: { tenantId: 'defensoria-exemplo', numero: '31988887777' } });
+    expect(v.dados.veredito).toBe('impostor-conhecido');
+    const d = await chamar('POST', '/api/publico/denunciar',
+      { corpo: { tenantId: 'defensoria-exemplo', numero: '31955554444', relato: 'Pediu biometria.' } });
+    expect(d.status).toBe(201);
+    expect(d.dados.alertasGerados).toBe(2);
+    const pub = await chamar('GET', '/api/publico/defensoria-exemplo');
+    const codigo = pub.dados.codigoConfirmacao.replace(' ', '');
+    const ok = await chamar('POST', '/api/publico/validar-codigo',
+      { corpo: { tenantId: 'defensoria-exemplo', codigo } });
+    expect(ok.status).toBe(200);
+    const replay = await chamar('POST', '/api/publico/validar-codigo',
+      { corpo: { tenantId: 'defensoria-exemplo', codigo } });
+    expect(replay.status).toBe(422);
+    expect(replay.dados.motivo).toBe('replay');
+  });
+});
+
+describe('servidor SaaS — autenticação e isolamento adversarial', () => {
+  it('login errado recusa; rota autenticada sem token responde 401', async () => {
+    const errado = await chamar('POST', '/api/login', { corpo: { usuario: 'admin-defensoria', senha: 'errada' } });
+    expect(errado.status).toBe(401);
+    expect((await chamar('GET', '/api/tenant/defensoria-exemplo/denuncias')).status).toBe(401);
+  });
+  it('admin de um tenant NÃO lê nem escreve no outro tenant (404)', async () => {
+    const token = await login('admin-defensoria');
+    expect((await chamar('GET', '/api/tenant/defensoria-exemplo/denuncias', { token })).status).toBe(200);
+    expect((await chamar('GET', '/api/tenant/advocacia-exemplo/denuncias', { token })).status).toBe(404);
+    expect((await chamar('GET', '/api/tenant/advocacia-exemplo/exportar', { token })).status).toBe(404);
+    expect((await chamar('DELETE', '/api/tenant/advocacia-exemplo/excluir', { token })).status).toBe(404);
+    expect((await chamar('POST', '/api/tenant/advocacia-exemplo/clientes',
+      { token, corpo: { apelido: 'Invasor' } })).status).toBe(404);
+  });
+  it('operador lista, mas não exporta, não audita e não exclui (403)', async () => {
+    const token = await login('operador-defensoria');
+    expect((await chamar('GET', '/api/tenant/defensoria-exemplo/alertas', { token })).status).toBe(200);
+    expect((await chamar('GET', '/api/tenant/defensoria-exemplo/exportar', { token })).status).toBe(403);
+    expect((await chamar('GET', '/api/tenant/defensoria-exemplo/auditoria', { token })).status).toBe(403);
+    expect((await chamar('DELETE', '/api/tenant/defensoria-exemplo/excluir', { token })).status).toBe(403);
+  });
+  it('admin exporta, audita com trilha íntegra e cadastra cliente só-apelido', async () => {
+    const token = await login('admin-defensoria');
+    const exp = await chamar('GET', '/api/tenant/defensoria-exemplo/exportar', { token });
+    expect(exp.status).toBe(200);
+    expect(exp.dados.tenant.id).toBe('defensoria-exemplo');
+    const aud = await chamar('GET', '/api/tenant/defensoria-exemplo/auditoria', { token });
+    expect(aud.dados.integridade.ok).toBe(true);
+    const cliente = await chamar('POST', '/api/tenant/defensoria-exemplo/clientes',
+      { token, corpo: { apelido: 'Cliente Novo (fictício)' } });
+    expect(cliente.status).toBe(201);
+    const recusado = await chamar('POST', '/api/tenant/defensoria-exemplo/clientes',
+      { token, corpo: { apelido: 'pessoa@exemplo.com' } });
+    expect(recusado.status).toBe(422);
+  });
+  it('corpo gigante e JSON inválido são recusados sem derrubar o servidor', async () => {
+    const grande = await fetch(`${base}/api/publico/verificar`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tenantId: 'x', numero: '9'.repeat(70_000) }),
+    });
+    expect([400, 413]).toContain(grande.status);
+    const invalido = await fetch(`${base}/api/publico/verificar`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: '{quebrado',
+    });
+    expect(invalido.status).toBe(400);
+    expect((await chamar('GET', '/api/saude')).status).toBe(200);
+  });
+});

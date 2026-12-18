@@ -1,0 +1,23 @@
+{
+  "dir": "dist",
+  "base": "/",
+  "toolsDir": ".",
+  "baseline": "tests/visual/baseline-desktop.png",
+  "maxDiffRatio": 0.045,
+  "estados": {
+    "carregando": { "atrasarPadrao": "**/*.js" },
+    "vazio": {
+      "passos": [
+        { "clicarTexto": "Painel do escritório", "papel": "link" },
+        { "esperaTexto": "Denúncias deste tenant" }
+      ]
+    },
+    "erro": {
+      "passos": [
+        { "preencherSeletor": "#numero-impostor", "valor": "(31) 90000-1000" },
+        { "clicarTexto": "Registrar denúncia" },
+        { "esperaTexto": "Dados recusados" }
+      ]
+    }
+  }
+}

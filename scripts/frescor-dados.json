@@ -1,0 +1,11 @@
+{
+  "itens": [
+    {
+      "nome": "alerta-dpu-falso-defensor",
+      "fonte": "Alerta da Defensoria Pública da União (DPU) sobre falso defensor, levantamento de 16/12/2026 (137 tentativas em 2026), fonteData em src/lib/canal.js",
+      "atualizado_em": "2026-12-16",
+      "validadeDias": 180,
+      "contemEm": { "arquivo": "src/lib/canal.js", "trecho": "fonteData: '2026-12-16'" }
+    }
+  ]
+}
