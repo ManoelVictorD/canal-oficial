@@ -15,8 +15,8 @@
   --alerta: #9a3412;
   --perigo: #8f1d1d;
   --linha: #d9c9a3;
-  --fonte-titulo: Georgia, "Times New Roman", serif;
-  --fonte-corpo: "Segoe UI", system-ui, -apple-system, sans-serif;
+  --fonte-titulo: "DejaVu Serif", Georgia, "Times New Roman", serif;
+  --fonte-corpo: "DejaVu Sans", "Segoe UI", system-ui, sans-serif;
   --esp-1: 0.5rem; --esp-2: 1rem; --esp-3: 1.5rem; --esp-4: 2.5rem;
   --raio: 14px;
   --sombra: 0 10px 30px rgba(74, 14, 24, 0.14);

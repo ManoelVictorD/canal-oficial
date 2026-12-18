@@ -19,8 +19,9 @@ com borda dupla como carimbo. Paleta própria, nunca Armadaine
 | `--tinta` / `--tinta-suave` | `#2b1a12` / `#5c4636` | texto |
 | `--ok` / `--alerta` / `--perigo` | `#1e6b3a` / `#9a3412` / `#8f1d1d` | selos de veredito (cor + texto, nunca só cor) |
 
-Tipografia: Georgia (títulos e código, ar de documento oficial) +
-Segoe UI/system (corpo). Tokens em `:root` de `src/styles.css`,
+Tipografia: DejaVu Serif/Georgia (títulos e código, ar de documento
+oficial) + DejaVu Sans/system (corpo) — pilha determinística entre
+ambiente local e runner do CI para a regressão visual. Tokens em `:root` de `src/styles.css`,
 consumidos por todos os componentes; espaçamento `--esp-1..4`, raio
 `--raio`, sombra `--sombra`, largura `--largura`.
 
