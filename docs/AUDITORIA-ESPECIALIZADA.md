@@ -53,3 +53,11 @@ os screenshots novos; qa-visual verde de novo.
 | AUD-07 | PASSA | Contrato HTTP testado de ponta a ponta incluindo o novo endpoint autenticado do código e anti-replay |
 | AUD-08 | PASSA | docs/ARSENAL-2026-12-18.md e DESIGN.md: referência→decisão→evidência conferidos (DPU, TOTP/RFC 6238, OWASP ASVS, LGPD) |
 | AUD-09 | PASSA após correção | Tentativas de refutação registradas acima; a que prosperou virou correção + teste adversarial permanente nesta passada |
+
+## Correção 2026-12-19 (AUD-05)
+
+- HEAD base auditado: `b0b3c0bab332cc9047f80b25b4269d8512a62651`.
+- Erro: `register-sw.js` respondia 404 ao vivo nos 3 tamanhos, com erro de console. O arquivo estava na raiz do repo e o Pages publica o `dist/` do Vite, que só leva para a raiz do artefato o conteúdo de `public/`.
+- Correção: o arquivo foi movido para `public/register-sw.js`, ao lado do `sw.js` que ele registra. O HTML continua referenciando `register-sw.js`, sem mudança de CSP.
+- Evidência depois: build local gera `dist/register-sw.js` e, servindo `dist/` nos 3 tamanhos, o console fica com zero erros e sem requisição 404. O `sw.js` ao vivo já respondia 200 antes da correção.
+- Regressão nomeada pelo erro: `tests/regressao-register-sw-404-2026-12-19.test.js`.
