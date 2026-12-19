@@ -4,6 +4,10 @@
 
 O impostor usa foto, nome e até link de videochamada que simula audiência para pedir biometria, senha e Pix. A resposta não é pedir para a vítima "ter cuidado": é o escritório/defensoria publicar a prova do canal dele — lista fechada de canais oficiais, código de confirmação que gira a cada 30 minutos, veredito imediato sobre qualquer número e denúncia que alerta os clientes cadastrados.
 
+## Captura de tela
+
+![Captura de tela da interface do projeto](tests/visual-baselines/desktop.png)
+
 ## A dor real (fonte e data)
 
 A Defensoria Pública da União (DPU) alertou em dezembro de 2026: pelo menos **137 tentativas em 2026** usando nomes de defensores públicos federais, com link de videochamada que simula audiência e pede biometria, senhas e Pix. Os serviços da DPU são gratuitos e a confirmação é só pelo canal oficial. (Levantamento de 16/12/2026; fonte e validade de revisão registradas em `src/lib/canal.js` e conferidas pelo workflow de frescor.)
