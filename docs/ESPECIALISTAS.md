@@ -56,3 +56,17 @@ Registro: este repositório também está no cluster de semelhança de
 arquétipo 0,73 da varredura semanal. Nesta passada só o CLS foi
 corrigido, sem redesenho; o arquétipo segue na fila de design nomeada
 da varredura, não foi mexido aqui.
+
+## Re-verificação ESP-15 em 2026-12-21 16:30 (frente A)
+
+Veredito ESP-15 (Performance): PASSA, re-medido sobre o HEAD
+`6aadaa021f3033f4effb52346df311c3a1aa7750` (o commit desta seção o sucede sem mudar interface).
+A correção de CLS registrada acima já estava no remoto; nesta passada
+ela foi conferida de novo, sem nova mudança de código. Achado
+original: CLS de 0,181 no celular 390px, 0,105 no tablet 768px e 0,092 no desktop 1440px na captura das 05:30, teto de 0,1. Medição nova servindo os
+arquivos desse HEAD em Chromium headless (playwright-core), com
+atraso de 600 ms em JavaScript e fonte para reproduzir a chegada
+assíncrona, somando as entradas de layout-shift sem entrada recente
+da pessoa: 0,0000 em 1440px, 0,0000 em 768px e 0,0000 em 390px. Regressão nomeada em
+`tests/regressao-cls-mobile-2026-12-21.test.js`, que trava a reserva
+de altura do conteúdo assíncrono.
