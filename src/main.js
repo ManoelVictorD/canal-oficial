@@ -9,6 +9,7 @@ import {
   normalizarCliente, pode, registrarAuditoria, registrarDenuncia, resumo,
   validarCodigo, verificarNumero, verificarTrilha,
 } from './lib/canal.js';
+import { ehCifrado, lerCifrado, removerCifrado, salvarCifrado } from './lib/cofre.js';
 
 const CHAVE = 'canal-oficial-v1';
 // Segredo apenas da demonstração local (o servidor usa o dele, por
@@ -19,21 +20,50 @@ const toast = document.getElementById('toast');
 const codigosUsados = new Set();
 let papelAtual = 'admin';
 
-function carregar() {
-  try {
-    const bruto = localStorage.getItem(CHAVE);
-    if (bruto) {
-      const dados = JSON.parse(bruto);
-      if (dados && Array.isArray(dados.tenants) && dados.tenants.length) return dados;
-    }
-  } catch { /* armazenamento indisponível: segue com a demonstração */ }
-  return estadoDemo(Date.now());
+// ESP-13: estado persistido só cifrado (AES-GCM, src/lib/cofre.js).
+// Legado em claro carrega e migra na primeira gravação; envelope
+// cifrado decifra de forma assíncrona sem ser sobrescrito antes.
+const COFRE_DB = 'cofre-canal-oficial';
+let persistenciaPronta = true;
+function brutoSalvo() {
+  try { return localStorage.getItem(CHAVE); } catch { return null; }
 }
-let estado = carregar();
+function estadoDeTexto(texto) {
+  try {
+    const dados = JSON.parse(texto);
+    if (dados && Array.isArray(dados.tenants) && dados.tenants.length) return dados;
+  } catch { /* dado local corrompido: segue com a demonstração */ }
+  return null;
+}
+function carregarClaro() {
+  const bruto = brutoSalvo();
+  if (bruto && ehCifrado(bruto)) { persistenciaPronta = false; return null; }
+  return bruto ? estadoDeTexto(bruto) : null;
+}
+let estado = carregarClaro() ?? estadoDemo(Date.now());
 let tenantAtualId = estado.tenants[0]?.id;
 
+let filaSalvar = Promise.resolve();
 function salvar() {
-  try { localStorage.setItem(CHAVE, JSON.stringify(estado)); } catch { /* modo privado */ }
+  if (!persistenciaPronta) return;
+  const texto = JSON.stringify(estado);
+  filaSalvar = filaSalvar.then(async () => {
+    if (!await salvarCifrado(localStorage, CHAVE, texto, COFRE_DB)) {
+      avisar('Não consegui guardar cifrado neste aparelho. Exporte os dados para não perder o trabalho.');
+    }
+  });
+}
+function apagarDados() {
+  if (!confirm('Apagar os dados deste aparelho? O texto cifrado e a chave serão removidos.')) return;
+  persistenciaPronta = false;
+  filaSalvar = filaSalvar.then(async () => {
+    await removerCifrado(localStorage, CHAVE, COFRE_DB);
+    estado = estadoDemo(Date.now());
+    tenantAtualId = estado.tenants[0]?.id;
+    persistenciaPronta = true;
+    renderizar();
+    avisar('Dados deste aparelho apagados.');
+  });
 }
 function avisar(texto) {
   toast.textContent = texto;
@@ -348,6 +378,11 @@ function paginaPainel() {
     });
     frag.append(botao);
   }
+  if (pode(papelAtual, 'lgpd:excluir')) {
+    const botaoApagar = el('button', 'secundario', 'Apagar dados deste aparelho (LGPD)');
+    botaoApagar.addEventListener('click', apagarDados);
+    frag.append(botaoApagar);
+  }
   return frag;
 }
 
@@ -384,7 +419,13 @@ function renderizar() {
   );
 }
 window.addEventListener('hashchange', renderizar);
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(() => { /* offline é bônus */ });
+if (brutoSalvo() && !ehCifrado(brutoSalvo())) salvar();
+if (!persistenciaPronta) {
+  lerCifrado(localStorage, CHAVE, COFRE_DB).then((texto) => {
+    const dados = texto ? estadoDeTexto(texto) : null;
+    if (dados) { estado = dados; tenantAtualId = estado.tenants[0]?.id; }
+    persistenciaPronta = true;
+    renderizar();
+  });
 }
 renderizar();

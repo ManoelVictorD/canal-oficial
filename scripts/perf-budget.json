@@ -3,6 +3,6 @@
     "src",
     "index.html"
   ],
-  "maxBytes": 80177,
-  "nota": "medido 76359 bytes em 18/12/2026 após correção ESP-11 (credencial por usuário + fail-closed + HMAC) +5% ratchet (margem menor que os 15% originais); meta: reduzir"
+  "maxBytes": 83477,
+  "nota": "medido 83477 bytes em 21/12/2026 com o cofre WebCrypto ESP-13 (cifra do estado local, sem margem sobre o medido); meta: reduzir"
 }

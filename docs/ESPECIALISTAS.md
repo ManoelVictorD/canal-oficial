@@ -19,7 +19,7 @@ linha; sem superfície é N/A justificado.
 | ESP-10 | Cloud/DevOps/SRE | PASSA | Pages + CI completo + uptime/ZAP agendados; custo zero; desenho cloud em docs/architecture.md |
 | ESP-11 | Segurança ofensiva | PASSA | IDOR cross-tenant, replay, código expirado, força bruta e corpo gigante testados |
 | ESP-12 | Segurança defensiva/AppSec | PASSA | CSP, frame-buster, headers no servidor, canário A49, SAST/segredos no CI |
-| ESP-13 | Privacidade/LGPD | PASSA | Minimização (só apelido), exportação/exclusão/retenção, recusa de documento/contato |
+| ESP-13 | Privacidade/LGPD | PASSA | Minimização (só apelido), exportação/exclusão/retenção, recusa de documento/contato; cofre WebCrypto AES-GCM do estado local com migração do claro, exportar e apagar provados em tests/cofre-esp13.test.js (21/12/2026) |
 | ESP-14 | QA/testes todas camadas | PASSA | Unidade, HTTP, fuzz, mutação break 100%, coverage ratchet, visual/axe/console, antecipatórios |
 | ESP-15 | Performance | PASSA | Budget de bytes medido + ratchet; sem dependência de runtime |
 | ESP-16 | Acessibilidade | PASSA | Axe 0 serious/critical nos 3 viewports; foco visível; contraste AA |
