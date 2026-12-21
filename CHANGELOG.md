@@ -1,5 +1,12 @@
 # Changelog — Canal Oficial
 
+## 1.0.4 — 21/12/2026 (CLS da varredura semanal, ESP-04/ESP-15)
+
+- Estado carregando reserva a altura da viewport: o rodapé nasce
+  abaixo da dobra e não é empurrado na renderização (CLS celular
+  0,181 e tablet 0,105 para 0,0000 medido), com regressão nomeada em
+  `tests/regressao-cls-mobile-2026-12-21.test.js`.
+
 ## 1.0.3 — 18/12/2026 (especialista segurança ofensiva, ESP-11)
 
 - Correção explorável: a **mesma senha** abria `admin-defensoria`,

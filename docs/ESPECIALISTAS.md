@@ -28,3 +28,31 @@ linha; sem superfície é N/A justificado.
 | ESP-19 | Release/supply chain | PASSA | Lockfile, SBOM, actions por SHA + actions.lock, Dependabot cooldown |
 | ESP-20 | Observabilidade/incidente | PASSA | Trilha de auditoria + docs/INCIDENT-RESPONSE.md + uptime com issue |
 | ESP-21 | Dados/ML/IA | N/A | Sem modelo/ML/IA própria: superfície inexistente |
+
+## Varredura semanal 21/12/2026: correção de CLS (ESP-04/ESP-15)
+
+Vereditos amarrados ao HEAD novo desta correção (o commit que introduz
+esta seção, sobre `e5fe620cb909`); o histórico acima fica intacto.
+Achado da captura 05:30 no Pages: CLS celular 390px de 0,181 e tablet
+768px de 0,105 (teto 0,1), desktop 1440px 0,092. Causa raiz: o
+skeleton de carregamento de 180px deixava o rodapé visível na
+primeira pintura e a renderização o empurrava para fora da tela.
+Correção na raiz, sem esconder conteúdo: o estado carregando reserva
+a altura da viewport (`main[aria-busy="true"] { min-height: 100svh }`
+em `src/styles.css`), o rodapé nasce abaixo da dobra e não se move;
+renderizado, o main volta à altura natural. Regressão nomeada em
+`tests/regressao-cls-mobile-2026-12-21.test.js`. Medição local
+servindo a interface real com atraso de JS reproduzindo o Pages
+(playwright-core, 1440/768/390): antes 0,0917/0,1053/0,1811, depois
+0,0000/0,0000/0,0000, console zero, overflow horizontal zero,
+screenshot celular olhado, suíte verde.
+
+| ID | Departamento | Veredito semanal | Evidência |
+|---|---|---|---|
+| ESP-04 | Front-end | PASSA após correção | reserva de espaço do estado inicial em `src/styles.css`, regressão `tests/regressao-cls-mobile-2026-12-21.test.js`, CLS 0,0000 nas três larguras |
+| ESP-15 | Performance | PASSA após correção | CLS celular 0,181 e tablet 0,105 para 0,0000 medido, budget de bytes segue dentro do teto em `scripts/perf-budget.mjs` |
+
+Registro: este repositório também está no cluster de semelhança de
+arquétipo 0,73 da varredura semanal. Nesta passada só o CLS foi
+corrigido, sem redesenho; o arquétipo segue na fila de design nomeada
+da varredura, não foi mexido aqui.

@@ -61,3 +61,16 @@ os screenshots novos; qa-visual verde de novo.
 - Correção: o arquivo foi movido para `public/register-sw.js`, ao lado do `sw.js` que ele registra. O HTML continua referenciando `register-sw.js`, sem mudança de CSP.
 - Evidência depois: build local gera `dist/register-sw.js` e, servindo `dist/` nos 3 tamanhos, o console fica com zero erros e sem requisição 404. O `sw.js` ao vivo já respondia 200 antes da correção.
 - Regressão nomeada pelo erro: `tests/regressao-register-sw-404-2026-12-19.test.js`.
+
+## AUD-04 na varredura semanal de 21/12/2026
+
+AUD-04 acessibilidade e performance: PASSA após correção no HEAD novo
+desta passada. A captura 05:30 mediu CLS celular 0,181 e tablet
+0,105 (teto 0,1) no Pages: o skeleton de 180px deixava o rodapé
+visível e a renderização o empurrava. Correção com reserva de espaço
+do estado carregando (`min-height: 100svh` em
+`main[aria-busy="true"]`, `src/styles.css`), regressão em
+`tests/regressao-cls-mobile-2026-12-21.test.js` e remedição local com
+atraso de JS: CLS 0,0000 em 1440/768/390, console zero e overflow
+zero. Sem redesenho nesta passada: o cluster de arquétipo 0,73 segue
+na fila de design nomeada.
