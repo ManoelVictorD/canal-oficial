@@ -70,3 +70,7 @@ assíncrona, somando as entradas de layout-shift sem entrada recente
 da pessoa: 0,0000 em 1440px, 0,0000 em 768px e 0,0000 em 390px. Regressão nomeada em
 `tests/regressao-cls-mobile-2026-12-21.test.js`, que trava a reserva
 de altura do conteúdo assíncrono.
+
+## ESP-20: runbook e taxa de queima (2026-12-22)
+
+Procedimento de incidente deste projeto em [`docs/RUNBOOK.md`](RUNBOOK.md): sintomas reais da stack, onde olhar logs, métricas e health, diagnóstico passo a passo, mitigação, rollback, alerta por taxa de queima do orçamento de erro do SLO de 99% (14,4x em 1 h/5 min e 6x em 6 h/30 min, com a tradução para a medição real do projeto), escalação e pós-incidente. Gate executável no CI em `tests/runbook-esp20.test.js` cobra as seções obrigatórias e os limiares numéricos.
