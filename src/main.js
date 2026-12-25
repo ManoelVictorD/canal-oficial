@@ -117,7 +117,7 @@ function cartaoCanais(tenant) {
     cartao.append(linha);
   }
   if (tenant.aviso) cartao.append(el('p', 'aviso', tenant.aviso));
-  if (tenant.demonstracao) cartao.append(el('p', 'vazio', 'Dados fictícios de demonstração — nenhum canal real.'));
+  if (tenant.demonstracao) cartao.append(el('p', 'vazio', 'Dados fictícios de demonstração, nenhum canal real.'));
   return cartao;
 }
 
@@ -130,7 +130,7 @@ function cartaoCodigo(tenant) {
   cartao.append(el('p', 'rotulo', 'Código de confirmação'));
   cartao.append(el('h2', null, 'Peça o código a quem atende'));
   cartao.append(el('p', null,
-    'O código gira a cada 30 minutos e não é publicado nesta página — '
+    'O código gira a cada 30 minutos e não é publicado nesta página, '
     + 'se fosse, o impostor leria o mesmo código. Quem atende pelo canal '
     + 'oficial lê o código vigente no painel do escritório. Peça o código '
     + 'a quem ligou e confira aqui: se não souber ou não conferir, desligue.'));
@@ -147,7 +147,7 @@ function cartaoCodigo(tenant) {
     const r = validarCodigo(SEGREDO_DEMO, tenant.id, entrada.value, Date.now(), codigosUsados);
     resultado.replaceChildren(el('p', r.ok ? 'sucesso' : 'erro',
       r.ok ? 'Código válido e ainda não usado. Boa confirmação.'
-        : r.motivo === 'replay' ? 'Este código já foi usado uma vez — código repetido não confirma nada. Peça o código vigente.'
+        : r.motivo === 'replay' ? 'Este código já foi usado uma vez, código repetido não confirma nada. Peça o código vigente.'
           : r.motivo === 'expirado' ? 'Código expirado: ele já foi válido em janela anterior. Peça o código vigente a quem atende.'
             : 'Código não confere. Não continue a conversa por esse canal.'));
   });
@@ -216,7 +216,7 @@ function cartaoDenunciar(tenant) {
     if (!r.ok) {
       saida.replaceChildren(el('p', 'erro',
         r.motivo === 'numero-oficial'
-          ? 'Dados recusados: este número é um canal oficial — denúncia não registrada.'
+          ? 'Dados recusados: este número é um canal oficial, denúncia não registrada.'
           : 'Dados recusados: confira o número (DDD + número) e tente de novo.'));
       return;
     }
@@ -273,7 +273,7 @@ function paginaPainel() {
   frag.append(el('p', 'lede',
     'Visão do tenant: denúncias, alertas locais, clientes (só apelido) e trilha de '
     + 'auditoria encadeada. No servidor SaaS, papel e isolamento entre tenants são '
-    + 'impostos no servidor — aqui o seletor de papel só demonstra a matriz.'));
+    + 'impostos no servidor, aqui o seletor de papel só demonstra a matriz.'));
   frag.append(seletorTenant());
   const rotuloPapel = el('label', null, 'Papel (demonstração da matriz de autorização)');
   rotuloPapel.htmlFor = 'papel';
@@ -309,14 +309,14 @@ function paginaPainel() {
       + 'Leia este código para o cliente conferir na página pública. '
       + 'Nunca publique o código: publicado, o impostor lê o mesmo código.'));
   } else {
-    frag.append(el('p', 'aviso', 'O papel público não lê o código vigente — no servidor, esta rota responde 401/403.'));
+    frag.append(el('p', 'aviso', 'O papel público não lê o código vigente, no servidor, esta rota responde 401/403.'));
   }
 
   if (pode(papelAtual, 'denuncia:listar')) {
     frag.append(el('h2', null, 'Denúncias deste tenant'));
     frag.append(tabela(['Número impostor', 'Ocorrências', 'Última', 'Relato'],
       estado.denuncias.filter((d) => d.tenantId === tenant.id)
-        .map((d) => [formatarTelefone(d.numero), d.ocorrencias, dataHora(d.ultimaEm), d.relato || '—']),
+        .map((d) => [formatarTelefone(d.numero), d.ocorrencias, dataHora(d.ultimaEm), d.relato || '-']),
       'Nenhuma denúncia ainda para este tenant.'));
     frag.append(el('h2', null, 'Alertas locais gerados'));
     frag.append(tabela(['Cliente (apelido)', 'Canal preferido', 'Estado', 'Mensagem'],
@@ -324,11 +324,11 @@ function paginaPainel() {
         .map((a) => [a.apelido, a.canalPreferido, a.estado, a.mensagem]),
       'Nenhum alerta gerado ainda.'));
   } else {
-    frag.append(el('p', 'aviso', 'O papel público não lista denúncias nem alertas — no servidor, esta rota responde 403.'));
+    frag.append(el('p', 'aviso', 'O papel público não lista denúncias nem alertas, no servidor, esta rota responde 403.'));
   }
 
   if (pode(papelAtual, 'cliente:cadastrar')) {
-    frag.append(el('h2', null, 'Cadastrar cliente para alerta (só apelido — LGPD)'));
+    frag.append(el('h2', null, 'Cadastrar cliente para alerta (só apelido, LGPD)'));
     const rotulo = el('label', null, 'Apelido do cliente');
     rotulo.htmlFor = 'apelido';
     const entrada = el('input');
@@ -358,7 +358,7 @@ function paginaPainel() {
     frag.append(el('h2', null, 'Trilha de auditoria'));
     frag.append(el('p', integridade.ok ? 'sucesso' : 'erro',
       integridade.ok ? `Trilha íntegra: ${integridade.registros} registro(s) encadeados por hash.`
-        : 'Trilha com elo quebrado — investigar antes de confiar.'));
+        : 'Trilha com elo quebrado, investigar antes de confiar.'));
     frag.append(tabela(['#', 'Quando', 'Ator', 'Ação', 'Detalhe'],
       estado.auditoria.slice(-12).map((x) => [x.seq, dataHora(x.em), x.ator, x.acao, x.detalhe]),
       'Trilha vazia.'));
@@ -389,7 +389,7 @@ function paginaPainel() {
 function paginaMetodo() {
   const frag = document.createDocumentFragment();
   frag.append(el('h1', null, 'Método e fontes'));
-  frag.append(el('p', 'lede', `${FONTE.nome} — levantamento de ${FONTE.fonteData}. ${FONTE.fato}`));
+  frag.append(el('p', 'lede', `${FONTE.nome}, levantamento de ${FONTE.fonteData}. ${FONTE.fato}`));
   const cartao = el('section', 'cartao');
   cartao.append(el('h2', null, 'Como a prova funciona'));
   const lista = el('ol', 'roteiro');
@@ -398,7 +398,7 @@ function paginaMetodo() {
     'Um código de confirmação gira a cada 30 minutos a partir de um segredo do tenant e nunca é publicado na página pública (publicado, o impostor leria o mesmo código). Quem atende pelo canal oficial lê o código vigente no painel autenticado; o cliente só confere o código informado.',
     'Código vale uma única vez: repetido (replay) ou de janela antiga (expirado) é recusado com motivo nomeado.',
     'Número denunciado entra na lista de impostores conhecidos e gera alerta local para cada cliente cadastrado por apelido.',
-    'Toda ação relevante entra numa trilha de auditoria encadeada por hash — adulterar um registro quebra o elo seguinte.',
+    'Toda ação relevante entra numa trilha de auditoria encadeada por hash, adulterar um registro quebra o elo seguinte.',
     'Papéis admin, operador e público têm matriz única de autorização, imposta no servidor SaaS; cada usuário pertence a um tenant e não enxerga outro.',
     'LGPD por desenho: cliente é só apelido, documento/contato pessoal é recusado, há exportação, exclusão e retenção com purga.',
   ]) lista.append(el('li', null, passo));

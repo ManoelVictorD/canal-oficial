@@ -438,7 +438,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   servidor.listen(PORTA, '127.0.0.1', () => {
     console.log(`Canal Oficial (ambiente: ${config.ambiente}) em http://127.0.0.1:${PORTA}/api/saude`);
     // Aviso: estado em memória some no restart (docs/architecture.md).
-    console.warn('AVISO: estado em memória — sessões, denúncias e auditoria somem ao reiniciar. '
+    console.warn('AVISO: estado em memória, sessões, denúncias e auditoria somem ao reiniciar. '
       + 'Produção pede banco com isolamento por tenant (docs/architecture.md).');
     if (config.senhasGeradas) {
       console.log('Senhas efêmeras desta execução demo (distintas por usuário, não versionadas):');

@@ -297,7 +297,7 @@ export function verificarNumero(tenant, numeroInformado, denuncias = []) {
         `Este número é um canal oficial de ${tenant.nome}.`,
         'Mesmo assim, peça o código de confirmação a quem atende e confira aqui: o código vigente não é publicado nesta página, só quem atende pelo canal oficial sabe lê-lo.',
         tenant.gratuito
-          ? 'O atendimento é gratuito: se pedirem Pix, senha ou biometria, desligue — não é o canal oficial falando.'
+          ? 'O atendimento é gratuito: se pedirem Pix, senha ou biometria, desligue, não é o canal oficial falando.'
           : 'Se pedirem senha, biometria ou pagamento fora do contrato, desligue e ligue de volta para o número oficial.',
       ],
     };
