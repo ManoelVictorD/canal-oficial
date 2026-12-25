@@ -19,19 +19,44 @@
 
 ## Comando de incidente (ESP-10, 2026-12-25)
 
-Referencia: Google SRE Workbook, gestao de incidente com papeis nomeados.
-Cenario deste projeto: canal oficial de escritorio clonado, segredo do codigo rotativo vazado ou sessao de operador roubada.
+Aqui, incidente é o impostor passar pelo canal verdadeiro. O produto
+publica a lista fechada de canais oficiais de escritório ou defensoria,
+gira um código de confirmação a cada 30 minutos, responde se um número é
+oficial, impostor conhecido, desconhecido ou inválido, e recebe denúncia
+que alerta os clientes cadastrados. Se o código vaza, se um número
+impostor recebe veredito de oficial ou se um tenant enxerga o outro, o
+estrago é Pix, biometria e senha entregues a golpista. Papéis nomeados
+seguem o Google SRE Workbook, com comunicação tratada como parte da
+contenção, não como aviso posterior.
 
-- **Comandante do incidente:** Manoel Victor Duarte, mantenedor. Decide
-  conter, reverter ou despublicar, e declara o fim do incidente. Se ele
-  estiver indisponivel, ninguem publica correcao em nome do projeto: o
-  estado seguro e conter e aguardar, nunca improvisar publicacao.
-- **Operacoes:** quem executa a contencao e a correcao, hoje o proprio
-  mantenedor com apoio da Poti. Registra cada acao com horario e HEAD.
-- **Comunicacao:** quem avisa quem reportou e, se houver dado de terceiro
-  envolvido, prepara a comunicacao devida. Hoje o mantenedor, pelo canal
-  do `SECURITY.md`, sem prometer prazo que nao possa cumprir.
-- **Documento vivo do estado:** uma unica nota do incidente com sintoma,
-  alcance, decisoes, horarios e HEAD afetado e corrigido, atualizada a
-  cada mudanca de estado ate o encerramento. Sem documento vivo, o
-  incidente nao esta sob comando.
+Sinais de declaração: código aceito duas vezes ou fora das janelas atual
+e anterior, código expirado aceito, veredito oficial para número fora da
+lista fechada, denúncia que não gera alerta, sessão de operador usada
+fora do padrão, ou relato pelo Private Vulnerability Reporting do
+GitHub e pelo contato em `public/.well-known/security.txt`. Qualquer um
+desses sinais, confirmado, abre o incidente sem esperar o próximo ciclo
+de 30 minutos.
+
+Comandante do incidente: Manoel Victor Duarte, único autorizado a
+suspender tenant, revogar segredo do código rotativo, derrubar sessões
+ou declarar o encerramento. Operações: o mantenedor com apoio da Pôti,
+preservando a trilha de auditoria encadeada antes de mexer em qualquer
+registro, congelando a validação de código do tenant afetado e
+preparando a correção com teste de replay e de expiração. Comunicação:
+o mantenedor, avisando o escritório ou a defensoria por canal fora do
+sistema suspeito, para que eles alertem os clientes pelos canais já
+conhecidos, com a orientação seca de não enviar Pix, biometria nem senha
+até a confirmação voltar a ser confiável. A demonstração estática do
+Pages, só com dados fictícios, nunca é usada para esse aviso.
+
+Contenção e reversão: revoga-se o segredo do tenant e giram-se as
+sessões de operador, a página pública do tenant sai do ar ou passa a
+mostrar indisponibilidade honesta, e número impostor confirmado entra
+na lista de conhecidos. Volta-se apenas com código novo recusando o
+antigo, replay recusado, veredito conferido número a número contra a
+lista fechada e trilha de auditoria íntegra do início ao fim.
+
+Documento vivo do estado: nota única com tenant afetado, janela de
+código envolvida, números e vereditos em questão, horários, decisão do
+comandante, o que foi avisado aos clientes e as provas de volta,
+atualizada a cada mudança até o encerramento.
