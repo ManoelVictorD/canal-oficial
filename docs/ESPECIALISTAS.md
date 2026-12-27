@@ -111,3 +111,18 @@ superficie inexistente nomeada, nunca por improbabilidade.
 | CSP da pagina (`index.html`) | `default-src 'self'; script-src 'self'; connect-src 'self'; form-action 'none'` | demonstracao so fala com a propria origem |
 | Cabecalhos da API (`src/server.mjs`) | `content-security-policy: default-src 'none'; frame-ancestors 'none'` nas respostas | API nao vira pagina emolduravel |
 | Senhas e papeis | senhas distintas por usuario exigidas fora de desenvolvimento, senha compartilhada recusada no boot, codigo rotativo nunca publico | falha fechada na subida |
+
+## ESP-15 a ESP-21 em 2026-12-27
+
+Conferencia das sete praticas na prova de canal contra o falso
+advogado. A pagina nao carrega imagem de conteudo, entao imagem
+responsiva fica sem superficie (ESP-15 N/A). Verificacao, painel de
+canais e metodo ganharam titulo proprio a cada rota (ESP-16). O
+registro do service worker e a navegacao abortada do roteiro visual
+passaram a justificar a captura no lugar (ESP-17). O .env.example novo
+documenta porta, ambiente, segredo do codigo e as senhas individuais,
+sem valor real, e avisa que a senha compartilhada antiga e recusada
+(ESP-18). A revisao de dependencias do pull request barra severidade
+alta, conferida no workflow (ESP-19). O SLO ganhou criterio de chamado
+para veredito que aceita numero impostor (ESP-20). A conferencia e
+comparacao com cadastro, nao inferencia (ESP-21 N/A).

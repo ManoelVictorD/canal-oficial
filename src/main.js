@@ -413,6 +413,11 @@ function paginaMetodo() {
 
 function renderizar() {
   const rota = location.hash.replace('#/', '') || '';
+  document.title = rota === 'painel'
+    ? 'Painel de canais cadastrados | Canal Oficial'
+    : rota === 'metodo'
+      ? 'Método de prova do canal | Canal Oficial'
+      : 'Canal Oficial: prove o canal do escritório contra o falso advogado';
   app.setAttribute('aria-busy', 'false');
   app.replaceChildren(
     rota === 'painel' ? paginaPainel() : rota === 'metodo' ? paginaMetodo() : paginaVerificar(),
