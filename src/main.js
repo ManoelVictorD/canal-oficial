@@ -1,9 +1,6 @@
-// main.js — interface do Canal Oficial (demonstração local).
-// A mesma lógica pura de src/lib/canal.js roda aqui e no servidor SaaS
-// (src/server.mjs), onde a autorização por papel/tenant é imposta.
-// Nesta página (GitHub Pages) os dados são fictícios, ficam só no
-// navegador e nenhum envio real acontece. Sem innerHTML com dado:
-// toda estrutura nasce de createElement + textContent.
+// main.js: interface do Canal Oficial (demonstração local, dados
+// fictícios só no navegador). A lógica pura de src/lib/canal.js roda
+// aqui e no servidor SaaS. Sem innerHTML com dado: createElement.
 import {
   FONTE, codigoRotativo, estadoDemo, exportarTenant, formatarTelefone,
   normalizarCliente, pode, registrarAuditoria, registrarDenuncia, resumo,
@@ -413,11 +410,7 @@ function paginaMetodo() {
 
 function renderizar() {
   const rota = location.hash.replace('#/', '') || '';
-  document.title = rota === 'painel'
-    ? 'Painel de canais cadastrados | Canal Oficial'
-    : rota === 'metodo'
-      ? 'Método de prova do canal | Canal Oficial'
-      : 'Canal Oficial: prove o canal do escritório contra o falso advogado';
+  document.title = { painel: 'Painel de canais | Canal Oficial', metodo: 'Método de prova | Canal Oficial' }[rota] || 'Verificar canal | Canal Oficial';
   app.setAttribute('aria-busy', 'false');
   app.replaceChildren(
     rota === 'painel' ? paginaPainel() : rota === 'metodo' ? paginaMetodo() : paginaVerificar(),
